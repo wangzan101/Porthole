@@ -1,3 +1,11 @@
-// Placeholder entry point so the AndroidMirrorApp executable target builds.
-// Replaced by the real App assembly in Task 8.
-print("AndroidMirror (placeholder)")
+import AppKit
+import Darwin
+
+setbuf(stdout, nil)
+signal(SIGPIPE, SIG_IGN)
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()

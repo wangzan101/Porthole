@@ -1,0 +1,105 @@
+import Foundation
+import VideoToolbox
+import CoreMedia
+import CoreVideo
+import AndroidMirrorCore
+
+/// H.264 硬解（VideoToolbox），输出 NV12 video-range CVPixelBuffer。
+/// `session`/`formatDesc`/尺寸只在喂流线程读写，`onFrame` 在连接建立前一次性赋值，
+/// 与已验证 spike 相同的线程模型，故标记 `@unchecked Sendable`。
+final class VideoDecoder: @unchecked Sendable {
+    var onFrame: ((CVPixelBuffer) -> Void)?
+
+    /// 视频尺寸，config packet 解析后更新，供坐标换算/宽高比使用。
+    private(set) var videoWidth: Int = 0
+    private(set) var videoHeight: Int = 0
+
+    private var formatDesc: CMVideoFormatDescription?
+    private var session: VTDecompressionSession?
+
+    func feed(_ data: [UInt8], isConfig: Bool) {
+        if isConfig {
+            createFormat(from: data)
+        } else if session != nil {
+            // session 未就绪时丢弃 media packet（Review Focus 1：media 先于 config 到达不崩溃）
+            decode(data)
+        }
+    }
+
+    private func createFormat(from data: [UInt8]) {
+        guard let (sps, pps) = VideoStreamParser.extractSPSPPS(data) else {
+            print("[decoder] 无 SPS/PPS")
+            return
+        }
+        var desc: CMVideoFormatDescription?
+        let status = sps.withUnsafeBytes { spsRaw in
+            pps.withUnsafeBytes { ppsRaw in
+                let pointers: [UnsafePointer<UInt8>] = [
+                    spsRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                    ppsRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                ]
+                var sizes: [Int] = [sps.count, pps.count]
+                return pointers.withUnsafeBufferPointer { ptrBuf in
+                    sizes.withUnsafeMutableBufferPointer { sizeBuf in
+                        CMVideoFormatDescriptionCreateFromH264ParameterSets(
+                            allocator: nil, parameterSetCount: 2,
+                            parameterSetPointers: ptrBuf.baseAddress!,
+                            parameterSetSizes: sizeBuf.baseAddress!,
+                            nalUnitHeaderLength: 4, formatDescriptionOut: &desc)
+                    }
+                }
+            }
+        }
+        guard status == noErr, let d = desc else {
+            print("[decoder] 创建 format 失败 \(status)")
+            return
+        }
+        formatDesc = d
+        videoWidth = Int(d.dimensions.width)
+        videoHeight = Int(d.dimensions.height)
+
+        let attrs: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferMetalCompatibilityKey as String: true,
+        ]
+        var s2: VTDecompressionSession?
+        let st = VTDecompressionSessionCreate(allocator: nil, formatDescription: d,
+            decoderSpecification: nil, imageBufferAttributes: attrs as CFDictionary,
+            outputCallback: nil, decompressionSessionOut: &s2)
+        guard st == noErr, let sess = s2 else {
+            print("[decoder] 创建 session 失败 \(st)")
+            return
+        }
+        // 每次 config packet 重建 session（Review Focus 4：断线重连后覆盖旧 session）
+        session = sess
+        print("[decoder] 就绪 \(videoWidth)x\(videoHeight)")
+    }
+
+    private func decode(_ data: [UInt8]) {
+        guard let session = session, let formatDesc = formatDesc else { return }
+        let avcc = VideoStreamParser.annexBToAVCC(data)
+        var blockBuffer: CMBlockBuffer?
+        let st = avcc.withUnsafeBytes { raw -> OSStatus in
+            CMBlockBufferCreateWithMemoryBlock(allocator: nil,
+                memoryBlock: UnsafeMutableRawPointer(mutating: raw.baseAddress!),
+                blockLength: avcc.count, blockAllocator: kCFAllocatorNull,
+                customBlockSource: nil, offsetToData: 0, dataLength: avcc.count,
+                flags: 0, blockBufferOut: &blockBuffer)
+        }
+        guard st == noErr, let bb = blockBuffer else { return }
+        var sb: CMSampleBuffer?
+        let st2 = CMSampleBufferCreateReady(allocator: nil, dataBuffer: bb,
+            formatDescription: formatDesc, sampleCount: 1, sampleTimingEntryCount: 0,
+            sampleTimingArray: nil, sampleSizeEntryCount: 0, sampleSizeArray: nil,
+            sampleBufferOut: &sb)
+        guard st2 == noErr, let sample = sb else { return }
+        var flags = VTDecodeInfoFlags()
+        VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample,
+            flags: [._EnableAsynchronousDecompression, ._EnableTemporalProcessing],
+            infoFlagsOut: &flags,
+            outputHandler: { [weak self] status, _, imageBuffer, _, _ in
+                guard status == noErr, let pb = imageBuffer else { return }
+                self?.onFrame?(pb)
+            })
+    }
+}

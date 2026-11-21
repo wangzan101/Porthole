@@ -15,16 +15,12 @@ final class ConnectionManager: @unchecked Sendable {
     }
     static let port: UInt16 = 27183
     static let scrcpyVersion = "5.0.1"
-    /// 视频编码参数（平衡档：流畅优先，缓解 WiFi 带宽瓶颈）。后续接入设置页做成可配置。
-    static let videoCodec = "h265"     // 视频编码（h264 / h265）
-    static let maxSize = "1440"        // 编码分辨率长边（像素）
-    static let bitRate = "8000000"     // 码率（bps，8Mbps）
-    static let maxFps = "45"           // 最大帧率
 
     /// 设备序列号（运行时可注入）。
     let serial: String
 
     private var controlFd: Int32 = -1
+    private var videoFd: Int32 = -1
     private let lock = NSLock()
 
     /// 设备剪贴板内容（server 主动上报）回调，在 drain 线程触发。
@@ -139,8 +135,9 @@ final class ConnectionManager: @unchecked Sendable {
         // 4. 启动 server（非阻塞），stay_awake 保持屏幕常亮
         let spawn = Process()
         spawn.executableURL = URL(fileURLWithPath: Self.adbPath)
+        let cfg = Settings.load()
         spawn.arguments = ["-s", serial, "shell",
-            "CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server \(Self.scrcpyVersion) scid=\(scid) log_level=info audio=false stay_awake=true video_codec=\(Self.videoCodec) max_size=\(Self.maxSize) bit_rate=\(Self.bitRate) max_fps=\(Self.maxFps)"]
+            "CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server \(Self.scrcpyVersion) scid=\(scid) log_level=info audio=false stay_awake=true video_codec=\(cfg.codec) max_size=\(cfg.maxSize) bit_rate=\(cfg.bitRate) max_fps=\(cfg.maxFps)"]
         spawn.standardOutput = FileHandle.nullDevice
         spawn.standardError = FileHandle.nullDevice
         do {
@@ -169,6 +166,7 @@ final class ConnectionManager: @unchecked Sendable {
         print("[socket] accept video=\(videoFd) control=\(controlFd)")
         lock.lock()
         self.controlFd = controlFd
+        self.videoFd = videoFd
         lock.unlock()
 
         // 5.5 读控制 socket（server → client 消息，如 UHID_OUTPUT/剪贴板）。
@@ -191,7 +189,23 @@ final class ConnectionManager: @unchecked Sendable {
         // 6. 视频流（阻塞直到断连）
         videoHandler(videoFd)
         Darwin.close(videoFd)
+        lock.lock()
+        if self.videoFd == videoFd { self.videoFd = -1 }
+        lock.unlock()
         return true
+    }
+
+    /// 强制断开当前连接（关闭 video/control socket），触发 run 循环自动重连，
+    /// 使新的编码参数（设置页修改后）在下次连接时生效。
+    func disconnect() {
+        lock.lock()
+        let vfd = videoFd
+        let cfd = controlFd
+        videoFd = -1
+        controlFd = -1
+        lock.unlock()
+        if vfd >= 0 { Darwin.close(vfd) }
+        if cfd >= 0 { Darwin.close(cfd) }
     }
 
     // MARK: - 清理

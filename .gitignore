@@ -1,4 +1,5 @@
 .build/
+dist/
 scrcpy-spike
 .DS_Store
 .omc/

@@ -33,6 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
     var navBarAnimStart: CFTimeInterval = 0
     var navBarAnimFromH: CGFloat = 0
     var navBarAnimToH: CGFloat = 0
+    /// 设置窗口控制器（档位/编码配置）。
+    var settingsWindowController: SettingsWindowController!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let serial = resolveSerial()
@@ -132,6 +134,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
             self?.handleMouseMoved(event)
             return event
         }
+
+        // 设置页：保存后触发重连，使新编码参数生效。
+        settingsWindowController = SettingsWindowController()
+        settingsWindowController.onSave = { [weak self] _ in
+            self?.connection.disconnect()
+        }
+        buildMenu()
 
         DispatchQueue.global().async { [weak self] in
             guard let self else { return }
@@ -279,6 +288,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
         let hideThreshold: CGFloat = navBarHeight + 48
         let threshold = navBarExpanded ? hideThreshold : showThreshold
         setNavBarVisible(p.y >= 0 && p.y <= threshold)
+    }
+
+    // MARK: - 菜单与设置
+
+    /// 建主菜单：App 菜单（关于/设置/隐藏/退出）+ 标准快捷键。
+    @MainActor func buildMenu() {
+        let mainMenu = NSMenu()
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+        let appMenu = NSMenu()
+        appMenuItem.submenu = appMenu
+        let appName = "Android Mirror"
+
+        let about = NSMenuItem(title: "关于 \(appName)", action: #selector(showAbout), keyEquivalent: "")
+        about.target = self
+        appMenu.addItem(about)
+
+        appMenu.addItem(.separator())
+
+        let settings = NSMenuItem(title: "设置…", action: #selector(showSettings), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(settings)
+
+        appMenu.addItem(.separator())
+
+        appMenu.addItem(NSMenuItem(title: "隐藏 \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
+        appMenu.addItem(NSMenuItem(title: "退出 \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    /// 打开设置窗口（⌘,）。
+    @objc @MainActor func showSettings() {
+        settingsWindowController.showWindow(nil)
+        settingsWindowController.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// 打开标准 About 面板。
+    @objc @MainActor func showAbout() {
+        NSApp.orderFrontStandardAboutPanel(nil)
     }
 
     // MARK: - 视频流

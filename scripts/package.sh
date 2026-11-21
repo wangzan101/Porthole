@@ -1,0 +1,32 @@
+#!/bin/bash
+# 打包 macOS .app：swift build -c release → 组装 AndroidMirror.app（可执行 + 资源 + Info.plist + 图标）。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# 1. release 构建
+swift build -c release
+
+# 2. 组装 .app 目录结构
+APP="dist/AndroidMirror.app"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+# 3. 可执行
+cp .build/release/AndroidMirrorApp "$APP/Contents/MacOS/"
+
+# 4. 资源（依赖内嵌）
+cp Resources/adb "$APP/Contents/Resources/adb"
+cp Resources/scrcpy-server.jar "$APP/Contents/Resources/scrcpy-server.jar"
+cp Resources/LICENSE "$APP/Contents/Resources/LICENSE"
+chmod +x "$APP/Contents/Resources/adb"
+
+# 5. 图标（不存在则生成占位）
+if [ ! -f Resources/AppIcon.icns ]; then
+  bash scripts/make-icon.sh
+fi
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+
+# 6. Info.plist
+cp Resources/Info.plist.template "$APP/Contents/Info.plist"
+
+echo "打包完成: $APP"

@@ -87,6 +87,10 @@ final class ConnectionManager {
         }
         print("[socket] 监听 \(Self.port)")
 
+        // accept 超时：server 启动失败时避免永久阻塞，超时返回 false 触发重连。
+        var tv = timeval(tv_sec: 10, tv_usec: 0)
+        Darwin.setsockopt(listenFd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+
         // 4. 启动 server（非阻塞），stay_awake 保持屏幕常亮
         let spawn = Process()
         spawn.executableURL = URL(fileURLWithPath: Self.adbPath)
@@ -94,7 +98,13 @@ final class ConnectionManager {
             "CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server \(Self.scrcpyVersion) scid=\(scid) log_level=info audio=false stay_awake=true"]
         spawn.standardOutput = FileHandle.nullDevice
         spawn.standardError = FileHandle.nullDevice
-        try? spawn.run()
+        do {
+            try spawn.run()
+        } catch {
+            print("[adb] server 启动失败: \(error)")
+            Darwin.close(listenFd)
+            return false
+        }
         print("[adb] server 已启动")
 
         // 5. accept video + control
@@ -131,7 +141,8 @@ final class ConnectionManager {
         lock.unlock()
         if fd >= 0 { Darwin.close(fd) }
         _ = runAdb(["reverse", "--remove-all"])
-        _ = runAdb(["shell", "pkill", "-f", "scrcpy-server"])
+        // 杀 server：app_process 的 argv 是 com.genymobile.scrcpy.Server（"scrcpy-server" 只出现在 sh 包装的 CLASSPATH 里，匹配不到）。
+        _ = runAdb(["shell", "pkill", "-f", "com.genymobile.scrcpy.Server"])
     }
 
     // MARK: - socket 读工具

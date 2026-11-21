@@ -2,6 +2,7 @@ import Foundation
 import VideoToolbox
 import CoreMedia
 import CoreVideo
+import Darwin
 import AndroidMirrorCore
 
 /// H.264 硬解（VideoToolbox），输出 NV12 video-range CVPixelBuffer。
@@ -26,7 +27,24 @@ final class VideoDecoder: @unchecked Sendable {
         }
     }
 
+    /// 重置解码状态（新连接/新流开始时调用）：作废旧 session 并清空尺寸，避免残留旧 format 误解码。
+    func reset() {
+        if let old = session {
+            VTDecompressionSessionInvalidate(old)
+        }
+        session = nil
+        formatDesc = nil
+        videoWidth = 0
+        videoHeight = 0
+    }
+
     private func createFormat(from data: [UInt8]) {
+        // 每次 config packet 重建 session（Review Focus 4）。先作废旧 session，之后任何失败都保持 session==nil，
+        // media 被丢弃而非用旧 format 误解码。
+        if let old = session {
+            VTDecompressionSessionInvalidate(old)
+            session = nil
+        }
         guard let (sps, pps) = VideoStreamParser.extractSPSPPS(data) else {
             print("[decoder] 无 SPS/PPS")
             return
@@ -78,15 +96,18 @@ final class VideoDecoder: @unchecked Sendable {
     private func decode(_ data: [UInt8]) {
         guard let session = session, let formatDesc = formatDesc else { return }
         let avcc = VideoStreamParser.annexBToAVCC(data)
+        // 拷贝到 block buffer 自有的 malloc 内存（kCFAllocatorDefault 负责 free），
+        // 避免异步解码期间 avcc 的临时 backing store 被释放（use-after-free）。
+        let len = avcc.count
+        guard let ptr = malloc(len) else { return }
+        avcc.copyBytes(to: ptr.assumingMemoryBound(to: UInt8.self), count: len)
         var blockBuffer: CMBlockBuffer?
-        let st = avcc.withUnsafeBytes { raw -> OSStatus in
-            CMBlockBufferCreateWithMemoryBlock(allocator: nil,
-                memoryBlock: UnsafeMutableRawPointer(mutating: raw.baseAddress!),
-                blockLength: avcc.count, blockAllocator: kCFAllocatorNull,
-                customBlockSource: nil, offsetToData: 0, dataLength: avcc.count,
-                flags: 0, blockBufferOut: &blockBuffer)
-        }
-        guard st == noErr, let bb = blockBuffer else { return }
+        let st = CMBlockBufferCreateWithMemoryBlock(allocator: nil,
+            memoryBlock: ptr,
+            blockLength: len, blockAllocator: kCFAllocatorDefault,
+            customBlockSource: nil, offsetToData: 0, dataLength: len,
+            flags: 0, blockBufferOut: &blockBuffer)
+        guard st == noErr, let bb = blockBuffer else { free(ptr); return }
         var sb: CMSampleBuffer?
         let st2 = CMSampleBufferCreateReady(allocator: nil, dataBuffer: bb,
             formatDescription: formatDesc, sampleCount: 1, sampleTimingEntryCount: 0,

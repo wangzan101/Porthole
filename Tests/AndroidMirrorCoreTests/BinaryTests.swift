@@ -10,6 +10,10 @@ final class BinaryTests: XCTestCase {
         XCTAssertEqual(Binary.readU32be([0x68, 0x32, 0x36, 0x34], 0), 0x68323634)
     }
 
+    func testReadU64be() {
+        XCTAssertEqual(Binary.readU64be([UInt8](repeating: 0xFF, count: 8), 0), UInt64.max)
+    }
+
     func testWriteU16be() {
         var buf = [UInt8](repeating: 0, count: 2)
         Binary.writeU16be(&buf, 0, 0xABCD)

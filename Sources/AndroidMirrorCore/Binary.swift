@@ -11,6 +11,17 @@ public enum Binary {
             | UInt32(b[off + 3])
     }
 
+    public static func readU64be(_ b: [UInt8], _ off: Int) -> UInt64 {
+        UInt64(b[off]) << 56
+            | UInt64(b[off + 1]) << 48
+            | UInt64(b[off + 2]) << 40
+            | UInt64(b[off + 3]) << 32
+            | UInt64(b[off + 4]) << 24
+            | UInt64(b[off + 5]) << 16
+            | UInt64(b[off + 6]) << 8
+            | UInt64(b[off + 7])
+    }
+
     public static func writeU16be(_ buf: inout [UInt8], _ off: Int, _ v: UInt16) {
         buf[off] = UInt8((v >> 8) & 0xFF)
         buf[off + 1] = UInt8(v & 0xFF)

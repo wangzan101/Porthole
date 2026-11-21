@@ -91,4 +91,23 @@ public enum VideoStreamParser {
         guard let s = sps, let p = pps else { return nil }
         return (sps: s, pps: p)
     }
+
+    /// 从 config packet 提取 HEVC 的 VPS（type 32）、SPS（type 33）、PPS（type 34）。
+    /// HEVC NAL type 为 6 位，位于 byte0 的 bit6..1：`(byte0 >> 1) & 0x3F`。
+    public static func extractVPSSPSPPS(_ configData: [UInt8]) -> (vps: [UInt8], sps: [UInt8], pps: [UInt8])? {
+        var vps: [UInt8]?
+        var sps: [UInt8]?
+        var pps: [UInt8]?
+        for nal in splitAnnexB(configData) {
+            guard let first = nal.first else { continue }
+            switch (first >> 1) & 0x3F {
+            case 32: vps = nal
+            case 33: sps = nal
+            case 34: pps = nal
+            default: break
+            }
+        }
+        guard let v = vps, let s = sps, let p = pps else { return nil }
+        return (vps: v, sps: s, pps: p)
+    }
 }

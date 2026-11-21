@@ -44,6 +44,24 @@ final class VideoStreamParserTests: XCTestCase {
         XCTAssertEqual(r.pps[0] & 0x1F, 8)
     }
 
+    func testExtractVPSSPSPPS() {
+        // HEVC NAL type 在 byte0 的 bit6..1：type = (byte0 >> 1) & 0x3F。
+        let vps: [UInt8] = [0x40, 0x01, 0x00, 0x00] // type 32
+        let sps: [UInt8] = [0x42, 0x01, 0x00, 0x00] // type 33
+        let pps: [UInt8] = [0x44, 0x01, 0x00, 0x00] // type 34
+        var config: [UInt8] = []
+        config += [0, 0, 0, 1] + vps
+        config += [0, 0, 0, 1] + sps
+        config += [0, 0, 0, 1] + pps
+        guard let r = VideoStreamParser.extractVPSSPSPPS(config) else {
+            XCTFail("extractVPSSPSPPS returned nil")
+            return
+        }
+        XCTAssertEqual((r.vps[0] >> 1) & 0x3F, 32)
+        XCTAssertEqual((r.sps[0] >> 1) & 0x3F, 33)
+        XCTAssertEqual((r.pps[0] >> 1) & 0x3F, 34)
+    }
+
     func testParseHeaderWrongSize() {
         XCTAssertNil(VideoStreamParser.parseFrameHeader([0x80]))
     }

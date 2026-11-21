@@ -6,6 +6,7 @@ import CoreVideo
 final class MetalRenderer: NSObject, MTKViewDelegate {
     let device: MTLDevice
     let textureCache: CVMetalTextureCache
+    let commandQueue: MTLCommandQueue
     var pipeline: MTLRenderPipelineState!
 
     private var latestPixelBuffer: CVPixelBuffer?
@@ -19,6 +20,8 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         CVMetalTextureCacheCreate(nil, nil, d, nil, &cache)
         guard let c = cache else { return nil }
         textureCache = c
+        guard let queue = d.makeCommandQueue() else { return nil }
+        commandQueue = queue
         super.init()
         view.device = d
         view.delegate = self
@@ -81,7 +84,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     func draw(in view: MTKView) {
         guard let drawable = view.currentDrawable,
               let rpd = view.currentRenderPassDescriptor,
-              let cmdBuf = device.makeCommandQueue()?.makeCommandBuffer(),
+              let cmdBuf = commandQueue.makeCommandBuffer(),
               let encoder = cmdBuf.makeRenderCommandEncoder(descriptor: rpd) else { return }
         lock.lock()
         let pb = latestPixelBuffer

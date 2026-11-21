@@ -1,0 +1,15 @@
+Third-party components bundled in this application:
+
+1. scrcpy (scrcpy-server.jar)
+   Copyright (C) 2018-2025 Genymobile
+   Licensed under the Apache License, Version 2.0
+   https://github.com/Genymobile/scrcpy
+
+2. adb (Android Debug Bridge, Android platform-tools)
+   Copyright (C) The Android Open Source Project
+   Licensed under the Apache License, Version 2.0
+   https://developer.android.com/tools/releases/platform-tools
+
+Both components are distributed under the Apache License, Version 2.0.
+A copy of the license is available at:
+   http://www.apache.org/licenses/LICENSE-2.0

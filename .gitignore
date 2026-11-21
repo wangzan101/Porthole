@@ -2,3 +2,7 @@
 scrcpy-spike
 .DS_Store
 .omc/
+
+# 内嵌二进制资源（打包脚本从 Homebrew/platform-tools 拷贝，不进 git）
+Resources/adb
+Resources/scrcpy-server.jar

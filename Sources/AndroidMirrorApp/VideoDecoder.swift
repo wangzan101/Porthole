@@ -5,11 +5,20 @@ import CoreVideo
 import Darwin
 import AndroidMirrorCore
 
-/// H.264 硬解（VideoToolbox），输出 NV12 video-range CVPixelBuffer。
-/// `session`/`formatDesc`/尺寸只在喂流线程读写，`onFrame` 在连接建立前一次性赋值，
+/// 视频编码类型。
+enum VideoCodec {
+    case h264
+    case h265
+}
+
+/// H.264/H.265 硬解（VideoToolbox），输出 NV12 video-range CVPixelBuffer。
+/// `session`/`formatDesc`/尺寸/`codec` 只在喂流线程读写，`onFrame` 在连接建立前一次性赋值，
 /// 与已验证 spike 相同的线程模型，故标记 `@unchecked Sendable`。
 final class VideoDecoder: @unchecked Sendable {
     var onFrame: ((CVPixelBuffer) -> Void)?
+
+    /// 当前视频编码，由 videoLoop 在建立连接时按 codec id 设置（feed 之前）。
+    var codec: VideoCodec = .h264
 
     /// 视频尺寸，config packet 解析后更新，供坐标换算/宽高比使用。
     private(set) var videoWidth: Int = 0
@@ -45,25 +54,56 @@ final class VideoDecoder: @unchecked Sendable {
             VTDecompressionSessionInvalidate(old)
             session = nil
         }
-        guard let (sps, pps) = VideoStreamParser.extractSPSPPS(data) else {
-            print("[decoder] 无 SPS/PPS")
-            return
-        }
         var desc: CMVideoFormatDescription?
-        let status = sps.withUnsafeBytes { spsRaw in
-            pps.withUnsafeBytes { ppsRaw in
-                let pointers: [UnsafePointer<UInt8>] = [
-                    spsRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
-                    ppsRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
-                ]
-                var sizes: [Int] = [sps.count, pps.count]
-                return pointers.withUnsafeBufferPointer { ptrBuf in
-                    sizes.withUnsafeMutableBufferPointer { sizeBuf in
-                        CMVideoFormatDescriptionCreateFromH264ParameterSets(
-                            allocator: nil, parameterSetCount: 2,
-                            parameterSetPointers: ptrBuf.baseAddress!,
-                            parameterSetSizes: sizeBuf.baseAddress!,
-                            nalUnitHeaderLength: 4, formatDescriptionOut: &desc)
+        let status: OSStatus
+        switch codec {
+        case .h264:
+            guard let (sps, pps) = VideoStreamParser.extractSPSPPS(data) else {
+                print("[decoder] 无 SPS/PPS")
+                return
+            }
+            status = sps.withUnsafeBytes { spsRaw in
+                pps.withUnsafeBytes { ppsRaw in
+                    let pointers: [UnsafePointer<UInt8>] = [
+                        spsRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                        ppsRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                    ]
+                    var sizes: [Int] = [sps.count, pps.count]
+                    return pointers.withUnsafeBufferPointer { ptrBuf in
+                        sizes.withUnsafeMutableBufferPointer { sizeBuf in
+                            CMVideoFormatDescriptionCreateFromH264ParameterSets(
+                                allocator: nil, parameterSetCount: 2,
+                                parameterSetPointers: ptrBuf.baseAddress!,
+                                parameterSetSizes: sizeBuf.baseAddress!,
+                                nalUnitHeaderLength: 4, formatDescriptionOut: &desc)
+                        }
+                    }
+                }
+            }
+        case .h265:
+            guard let (vps, sps, pps) = VideoStreamParser.extractVPSSPSPPS(data) else {
+                print("[decoder] 无 VPS/SPS/PPS")
+                return
+            }
+            status = vps.withUnsafeBytes { vpsRaw in
+                sps.withUnsafeBytes { spsRaw in
+                    pps.withUnsafeBytes { ppsRaw in
+                        let pointers: [UnsafePointer<UInt8>] = [
+                            vpsRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                            spsRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                            ppsRaw.baseAddress!.assumingMemoryBound(to: UInt8.self),
+                        ]
+                        var sizes: [Int] = [vps.count, sps.count, pps.count]
+                        return pointers.withUnsafeBufferPointer { ptrBuf in
+                            sizes.withUnsafeMutableBufferPointer { sizeBuf in
+                                CMVideoFormatDescriptionCreateFromHEVCParameterSets(
+                                    allocator: nil, parameterSetCount: 3,
+                                    parameterSetPointers: ptrBuf.baseAddress!,
+                                    parameterSetSizes: sizeBuf.baseAddress!,
+                                    nalUnitHeaderLength: 4, extensions: nil,
+                                    formatDescriptionOut: &desc)
+                            }
+                        }
                     }
                 }
             }
@@ -116,7 +156,7 @@ final class VideoDecoder: @unchecked Sendable {
         guard st2 == noErr, let sample = sb else { return }
         var flags = VTDecodeInfoFlags()
         VTDecompressionSessionDecodeFrame(session, sampleBuffer: sample,
-            flags: [._EnableAsynchronousDecompression, ._EnableTemporalProcessing],
+            flags: [._EnableAsynchronousDecompression],
             infoFlagsOut: &flags,
             outputHandler: { [weak self] status, _, imageBuffer, _, _ in
                 guard status == noErr, let pb = imageBuffer else { return }

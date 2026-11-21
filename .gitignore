@@ -1,0 +1,4 @@
+.build/
+scrcpy-spike
+.DS_Store
+.omc/

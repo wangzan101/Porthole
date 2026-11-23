@@ -16,3 +16,23 @@ public enum WifiIpParser {
         return nil
     }
 }
+
+/// 把 `adb connect` 的失败输出翻译成给用户看的原因。
+public enum WifiConnectFailure {
+    public static func message(forAdbOutput output: String, target: String) -> String {
+        let o = output.lowercased()
+        if o.contains("no route to host") {
+            return "Mac 访问不到手机（\(target)）。请确认两者在同一网络、路由器没开 AP 隔离，并在「系统设置 → 隐私与安全性 → 本地网络」里允许本 App"
+        }
+        if o.contains("connection refused") {
+            return "手机拒绝连接（\(target)），无线调试未开启或端口不对"
+        }
+        if o.contains("timed out") || o.contains("timeout") {
+            return "连接 \(target) 超时，请确认手机和 Mac 在同一 WiFi"
+        }
+        if o.contains("unauthorized") || o.contains("failed to authenticate") {
+            return "手机未授权这台 Mac，请在手机上点「允许」后重试"
+        }
+        return "连不上 \(target)。请确认手机和 Mac 在同一 WiFi，且已开启无线调试"
+    }
+}

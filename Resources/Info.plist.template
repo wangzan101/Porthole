@@ -24,6 +24,8 @@
     <string>15.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>无线镜像需要连接同一局域网内的安卓手机（adb over WiFi）。</string>
     <key>NSHumanReadableCopyright</key>
     <string>Apache License 2.0</string>
 </dict>

@@ -471,31 +471,47 @@ final class ConnectionManager: @unchecked Sendable {
     }
 
     /// 通过 USB 启用 adb over WiFi：取 WiFi IP → `adb tcpip 5555` → `adb connect ip:5555`。
-    /// 返回 WiFi serial（`ip:5555`），失败返回 nil。启用后可拔 USB。
-    static func enableWifiOverUsb(usbSerial: String) -> String? {
+    /// 成功返回 WiFi serial（`ip:5555`），之后可拔 USB；失败返回给用户看的原因，
+    /// 并用 `adb usb` 把手机恢复成只走 USB（不让手机一直开着网络调试端口）。
+    static func enableWifiOverUsb(usbSerial: String) -> Result<String, WifiError> {
         // 先取 IP（tcpip 会重启 adbd 断开 USB，必须在 tcpip 之前取）。
         let (_, ipOut) = runAdbRaw(["-s", usbSerial, "shell", "ip", "route"])
         guard let ip = WifiIpParser.srcIp(fromIpRouteOutput: ipOut) else {
             print("[wifi] 获取 WiFi IP 失败: \(ipOut)")
-            return nil
+            return .failure(WifiError("手机没有连上 WiFi"))
         }
         print("[wifi] 设备 WiFi IP: \(ip)")
-        let (ts, _) = runAdbRaw(["-s", usbSerial, "tcpip", "5555"])
-        if ts != 0 { print("[wifi] adb tcpip 返回 \(ts)") }
-        // 等 adbd 重启（tcpip 会重启设备端 adbd）。
-        Thread.sleep(forTimeInterval: 2)
-        return connectWifi(host: ip, port: 5555)
+        let (ts, tout) = runAdbRaw(["-s", usbSerial, "tcpip", "5555"])
+        guard ts == 0 else { return .failure(WifiError("开启无线调试失败：\(lastLine(tout))")) }
+        // tcpip 会重启设备端 adbd，等它在网络上监听；多试几次。
+        var result: Result<String, WifiError> = .failure(WifiError("连接超时"))
+        for attempt in 0..<4 {
+            Thread.sleep(forTimeInterval: attempt == 0 ? 2 : 1.5)
+            result = connectWifi(host: ip, port: 5555)
+            if case .success = result { return result }
+        }
+        _ = runAdbRaw(["-s", usbSerial, "wait-for-device"])
+        _ = runAdbRaw(["-s", usbSerial, "usb"])
+        return result
     }
 
-    /// 手动 `adb connect` 一个 WiFi 设备，成功返回 serial，失败返回 nil。
-    static func connectWifi(host: String, port: Int = 5555) -> String? {
+    /// `adb connect` 一个 WiFi 设备，成功返回 serial，失败返回原因。
+    static func connectWifi(host: String, port: Int = 5555) -> Result<String, WifiError> {
         let target = host.contains(":") ? host : "\(host):\(port)"
         let (cs, cout) = runAdbRaw(["connect", target])
         print("[wifi] connect \(target): \(cout.trimmingCharacters(in: .whitespacesAndNewlines))")
-        // adb connect 失败时退出码也是 0，要看输出。
-        guard cs == 0, cout.contains("connected to") else { return nil }
-        return target
+        // adb connect 失败时退出码也是 0，要看输出（"already connected to" 也算成功）。
+        guard cs == 0, cout.contains("connected to"), !cout.contains("failed") else {
+            return .failure(WifiError(WifiConnectFailure.message(forAdbOutput: cout, target: target)))
+        }
+        return .success(target)
     }
+}
+
+/// WiFi 连接失败的原因（给用户看的中文）。
+struct WifiError: Error {
+    let message: String
+    init(_ message: String) { self.message = message }
 }
 
 /// 收集手机端 server 输出，取最后一条 ERROR/异常行作为失败原因（线程安全）。

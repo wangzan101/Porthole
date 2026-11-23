@@ -61,6 +61,7 @@ final class HubModel {
         regroup()
         if wasLoaded {
             let fresh = DeviceGrouping.newlyOnlineUsb(previous: previous, current: list)
+                .filter { !switchingToWifi.contains($0.serial) }
             if !fresh.isEmpty { onUsbAttached?(fresh) }
         }
     }
@@ -93,14 +94,17 @@ final class HubModel {
         switchingToWifi.insert(device.serial)
         notice = nil
         let usb = device.serial
-        let wifi = await Task.detached { ConnectionManager.enableWifiOverUsb(usbSerial: usb) }.value
+        let result = await Task.detached { ConnectionManager.enableWifiOverUsb(usbSerial: usb) }.value
+        // tcpip / usb 会让 USB 设备短暂掉线再回来，别把它当成「新插入」触发自动镜像。
+        try? await Task.sleep(for: .seconds(2))
         switchingToWifi.remove(device.serial)
-        if let wifi {
+        switch result {
+        case .success(let wifi):
             physicalSerials[wifi] = usb
             regroup()
             notice = ("\(device.displayName) 已通过 WiFi 连接（\(wifi)），现在可以拔掉数据线", false)
-        } else {
-            notice = ("\(device.displayName) 切换无线失败：请确认手机已连上 WiFi", true)
+        case .failure(let e):
+            notice = ("\(device.displayName) 切换无线失败：\(e.message)", true)
         }
     }
 
@@ -118,10 +122,13 @@ final class HubModel {
         guard !host.isEmpty, !manualBusy else { return }
         manualBusy = true
         manualError = nil
-        let serial = await Task.detached { ConnectionManager.connectWifi(host: host) }.value
+        let result = await Task.detached { ConnectionManager.connectWifi(host: host) }.value
         manualBusy = false
-        guard let serial else {
-            manualError = "连不上 \(host)。请确认手机和 Mac 在同一 WiFi，且已开启无线调试。"
+        let serial: String
+        switch result {
+        case .success(let s): serial = s
+        case .failure(let e):
+            manualError = e.message
             return
         }
         manualHost = ""

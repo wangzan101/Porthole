@@ -23,3 +23,19 @@ import Testing
         #expect(WifiIpParser.srcIp(fromIpRouteOutput: "") == nil)
     }
 }
+
+@Suite struct WifiConnectFailureTests {
+    @Test func noRoute() {
+        let m = WifiConnectFailure.message(forAdbOutput: "failed to connect to '1.2.3.4:5555': No route to host", target: "1.2.3.4:5555")
+        #expect(m.contains("本地网络"))
+    }
+
+    @Test func refused() {
+        let m = WifiConnectFailure.message(forAdbOutput: "failed to connect to 1.2.3.4:5555: Connection refused", target: "1.2.3.4:5555")
+        #expect(m.contains("拒绝"))
+    }
+
+    @Test func fallback() {
+        #expect(WifiConnectFailure.message(forAdbOutput: "", target: "x").contains("连不上 x"))
+    }
+}

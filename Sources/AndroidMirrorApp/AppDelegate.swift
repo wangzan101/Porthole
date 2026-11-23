@@ -4,7 +4,7 @@ import QuartzCore
 import AndroidMirrorCore
 
 /// App 组装：窗口、宽高比锁定、设备检测、串起 连接/解码/渲染/输入。
-final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @unchecked Sendable {
     var window: NSWindow!
     var view: MirrorView!
     let decoder = VideoDecoder()
@@ -35,11 +35,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
     var navBarAnimToH: CGFloat = 0
     /// 设置窗口控制器（档位/编码配置）。
     var settingsWindowController: SettingsWindowController!
+    /// 无画面时的占位提示（居中覆盖在视频区上方）。
+    var statusLabel: NSTextField!
+    /// 「设备」菜单（动态列出可连接设备）。
+    var deviceMenu: NSMenu!
+    /// 是否已解码出画面（仅主线程读写，驱动「已连接」状态显示）。
+    var hasFrame = false
+    /// 当前目标设备（仅主线程）；nil = 无可用设备。
+    var lastTarget: String?
+    /// 用户手动指定的设备（跨线程读写，用 deviceLock 保护）；nil = 自动选择（USB 优先）。
+    private let deviceLock = NSLock()
+    private var preferredSerial: String?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let serial = resolveSerial()
-        connection = ConnectionManager(serial: serial)
-        print("[app] 使用设备: \(serial)")
+        connection = ConnectionManager(serial: "")
 
         let initial = NSRect(x: 0, y: 0, width: 420, height: 900)
         view = MirrorView(frame: initial)
@@ -59,6 +68,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
                 let h = CVPixelBufferGetHeight(pb)
                 let fmt = CVPixelBufferGetPixelFormatType(pb)
                 print("[frame] 第一帧: \(w)x\(h) format=0x\(String(format: "%08x", fmt))")
+                // 首帧到达：状态切「已连接」，隐藏占位提示。
+                Task { @MainActor [weak self] in
+                    self?.hasFrame = true
+                    self?.refreshStatusUI()
+                }
             }
             // 尺寸变化（首帧或旋转）时重设窗口宽高比，避免画面拉伸（Review Focus 2）。
             let vw = self.decoder.videoWidth
@@ -107,6 +121,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
         let container = NSView(frame: initial)
         container.addSubview(view)
         container.addSubview(navBar)
+        // 占位提示：无画面时居中显示状态（覆盖在视频区之上）。
+        statusLabel = NSTextField(wrappingLabelWithString: "")
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        statusLabel.alignment = .center
+        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.font = .systemFont(ofSize: 15)
+        container.addSubview(statusLabel)
         view.translatesAutoresizingMaskIntoConstraints = false
         navBar.translatesAutoresizingMaskIntoConstraints = false
         navBarHeightConstraint = navBar.heightAnchor.constraint(equalToConstant: 0) // 初始隐藏：底栏高度 0
@@ -119,6 +140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
             navBar.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             navBar.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             navBarHeightConstraint,
+            statusLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            statusLabel.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            statusLabel.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: 16),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -16),
         ])
         window.contentView = container
         // 导航条默认隐藏（底栏高度 0，鼠标接近底部时窗口向下展开浮现）。
@@ -142,10 +167,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
         }
         buildMenu()
 
+        // 初始状态：无设备，显示占位提示。
+        refreshStatusUI()
+
         DispatchQueue.global().async { [weak self] in
             guard let self else { return }
             self.connection.run(videoHandler: { [weak self] fd in
                 self?.videoLoop(fd: fd)
+            }, serialProvider: { [weak self] in
+                self?.resolveTargetSerial()
             })
         }
     }
@@ -316,6 +346,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
         appMenu.addItem(NSMenuItem(title: "隐藏 \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(NSMenuItem(title: "退出 \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
+        // 设备菜单：动态列出可连接设备，支持切换。
+        let deviceMenuItem = NSMenuItem(title: "设备", action: nil, keyEquivalent: "")
+        deviceMenu = NSMenu(title: "设备")
+        deviceMenu.delegate = self
+        deviceMenuItem.submenu = deviceMenu
+        mainMenu.addItem(deviceMenuItem)
+
         NSApp.mainMenu = mainMenu
     }
 
@@ -361,44 +398,132 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
             if frameCount % 300 == 0 { print("[video] 已解码 \(frameCount) 帧") }
         }
         print("[video] 流结束, 共 \(frameCount) 帧")
+        // 流断开：回主线程把状态切回「连接中」，恢复占位提示。
+        Task { @MainActor [weak self] in
+            self?.hasFrame = false
+            self?.refreshStatusUI()
+        }
     }
 
-    // MARK: - 设备检测
+    // MARK: - 设备选择与连接状态
 
-    /// 解析要连接的设备：USB 优先（稳定低延迟）→ WiFi 兜底（无 USB 时）→ 手动输入 IP。
-    @MainActor
-    func resolveSerial() -> String {
-        if let usb = ConnectionManager.findUsbSerial() {
-            print("[app] 使用 USB 设备: \(usb)")
-            return usb
+    /// 解析当前要连接的设备：手动指定优先（若在线）→ USB → WiFi → 无。
+    /// 由 ConnectionManager 的重连循环在后台线程反复调用（每 0.5~2s），实现「插上自动连」。
+    func resolveTargetSerial() -> String? {
+        let pref = currentPreferredSerial()
+        let devices = ConnectionManager.listDevices()
+        let target = DeviceSelector.preferred(devices: devices, preferredSerial: pref)
+        Task { @MainActor [weak self] in
+            self?.applyTarget(target)
         }
-        if let wifi = ConnectionManager.findWifiSerial() {
-            print("[app] 使用 WiFi 设备: \(wifi)")
-            return wifi
-        }
-        if let input = promptForWifiIp(), let wifi = ConnectionManager.connectWifi(host: input) {
-            print("[app] 使用手动 WiFi 设备: \(wifi)")
-            return wifi
-        }
-        print("[app] 无可用设备")
-        return "324662532614"
+        return target
     }
 
-    /// 手动输入设备 IP:端口 的兜底弹窗。
+    private func currentPreferredSerial() -> String? {
+        deviceLock.lock(); defer { deviceLock.unlock() }
+        return preferredSerial
+    }
+
+    /// 主线程：目标设备变化时刷新状态 UI。
     @MainActor
-    func promptForWifiIp() -> String? {
+    func applyTarget(_ target: String?) {
+        guard target != lastTarget else { return }
+        lastTarget = target
+        refreshStatusUI()
+    }
+
+    /// 按「目标设备 + 是否有画面」刷新窗口标题与占位提示。
+    @MainActor
+    func refreshStatusUI() {
+        if let t = lastTarget {
+            if hasFrame {
+                window.title = "Android Mirror — \(t)"
+                statusLabel.isHidden = true
+            } else {
+                window.title = "Android Mirror — 连接中…"
+                statusLabel.stringValue = "正在连接 \(t)…"
+                statusLabel.isHidden = false
+            }
+        } else {
+            window.title = "Android Mirror — 未连接"
+            statusLabel.stringValue = "未检测到设备\n请插入安卓手机并开启 USB 调试"
+            statusLabel.isHidden = false
+        }
+    }
+
+    /// 设置手动指定的设备（nil = 恢复自动选择），并触发重连。
+    func setPreferredSerial(_ serial: String?) {
+        deviceLock.lock()
+        preferredSerial = serial
+        deviceLock.unlock()
+        connection.disconnect()
+    }
+
+    /// NSMenuDelegate：设备菜单打开前重建（AppKit 主线程回调）。
+    @MainActor func menuNeedsUpdate(_ menu: NSMenu) {
+        rebuildDeviceMenu(menu)
+    }
+
+    /// 重建「设备」菜单：在线设备 + 自动/手动选项，当前目标打勾。
+    @MainActor
+    func rebuildDeviceMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+
+        let online = ConnectionManager.listDevices().filter { $0.isOnline }
+        if online.isEmpty {
+            let none = NSMenuItem(title: "未检测到设备", action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        } else {
+            for d in online {
+                let label = d.isUsb ? "USB" : "WiFi"
+                let item = NSMenuItem(title: "\(d.serial)（\(label)）", action: #selector(selectDevice(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = d.serial
+                if d.serial == lastTarget { item.state = .on }
+                menu.addItem(item)
+            }
+        }
+
+        menu.addItem(.separator())
+
+        let auto = NSMenuItem(title: "自动选择（USB 优先）", action: #selector(clearPreferredDevice), keyEquivalent: "")
+        auto.target = self
+        if currentPreferredSerial() == nil { auto.state = .on }
+        menu.addItem(auto)
+
+        let manual = NSMenuItem(title: "手动输入 IP…", action: #selector(promptManualIp), keyEquivalent: "")
+        manual.target = self
+        menu.addItem(manual)
+    }
+
+    /// 菜单选中某台设备 → 设为手动指定并重连。
+    @objc @MainActor func selectDevice(_ sender: NSMenuItem) {
+        guard let serial = sender.representedObject as? String else { return }
+        setPreferredSerial(serial)
+    }
+
+    /// 恢复自动选择（USB 优先）。
+    @objc @MainActor func clearPreferredDevice() {
+        setPreferredSerial(nil)
+    }
+
+    /// 手动输入 IP:端口 连接（`adb connect` 后设为指定设备并重连）。
+    @objc @MainActor func promptManualIp() {
         let alert = NSAlert()
-        alert.messageText = "未检测到设备"
-        alert.informativeText = "请输入手机 IP:端口（如 192.168.33.232:5555），或插 USB 后重启 app 自动启用 WiFi。"
+        alert.messageText = "连接设备"
+        alert.informativeText = "输入手机 IP:端口（如 192.168.33.232:5555）"
         alert.addButton(withTitle: "连接")
         alert.addButton(withTitle: "取消")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         field.placeholderString = "192.168.33.232:5555"
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
-        let resp = alert.runModal()
-        guard resp == .alertFirstButtonReturn else { return nil }
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
         let input = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return input.isEmpty ? nil : input
+        guard !input.isEmpty else { return }
+        if let connected = ConnectionManager.connectWifi(host: input) {
+            setPreferredSerial(connected)
+        }
     }
 }

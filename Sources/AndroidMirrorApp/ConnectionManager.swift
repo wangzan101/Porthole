@@ -16,11 +16,12 @@ final class ConnectionManager: @unchecked Sendable {
     static let port: UInt16 = 27183
     static let scrcpyVersion = "5.0.1"
 
-    /// 设备序列号（运行时可注入）。
-    let serial: String
+    /// 设备序列号（运行时可注入；重连循环中由 serialProvider 更新）。
+    var serial: String
 
     private var controlFd: Int32 = -1
     private var videoFd: Int32 = -1
+    private var stopped = false
     private let lock = NSLock()
 
     /// 设备剪贴板内容（server 主动上报）回调，在 drain 线程触发。
@@ -74,9 +75,15 @@ final class ConnectionManager: @unchecked Sendable {
 
     // MARK: - 断线重连
 
-    /// 循环重连：连接失败 sleep 2s 重试，正常断开 cleanup 后 sleep 1s 重连。
-    func run(videoHandler: (Int32) -> Void) {
-        while true {
+    /// 循环重连：每次重连前经 serialProvider 拿最新目标设备（可能已切换/拔插），
+    /// 无可用设备则短暂等待后重试（实现「插上自动连」）。stop() 可中断循环。
+    func run(videoHandler: (Int32) -> Void, serialProvider: () -> String?) {
+        while !isStopped() {
+            guard let target = serialProvider() else {
+                Thread.sleep(forTimeInterval: 0.5)
+                continue
+            }
+            serial = target
             if connectAndRun(videoHandler: videoHandler) {
                 print("[reconnect] 连接断开，1 秒后自动重连")
                 cleanup()
@@ -86,6 +93,7 @@ final class ConnectionManager: @unchecked Sendable {
                 Thread.sleep(forTimeInterval: 2)
             }
         }
+        print("[reconnect] 已停止")
     }
 
     // MARK: - 单次连接
@@ -208,6 +216,19 @@ final class ConnectionManager: @unchecked Sendable {
         if cfd >= 0 { Darwin.close(cfd) }
     }
 
+    private func isStopped() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return stopped
+    }
+
+    /// 停止重连循环（切换设备/退出时调用）：置位停止标志并断开当前连接。
+    func stop() {
+        lock.lock()
+        stopped = true
+        lock.unlock()
+        disconnect()
+    }
+
     // MARK: - 清理
 
     func cleanup() {
@@ -272,14 +293,14 @@ final class ConnectionManager: @unchecked Sendable {
         return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
     }
 
-    /// 从 `adb devices` 解析出 `[(serial, state)]`。
-    static func listDevices() -> [(serial: String, state: String)] {
+    /// 从 `adb devices` 解析出设备列表。
+    static func listDevices() -> [Device] {
         let (_, out) = runAdbRaw(["devices"])
-        var result: [(String, String)] = []
+        var result: [Device] = []
         for line in out.split(separator: "\n") {
             let parts = line.split(separator: "\t")
             if parts.count == 2 {
-                result.append((String(parts[0]), String(parts[1])))
+                result.append(Device(serial: String(parts[0]), state: String(parts[1])))
             }
         }
         return result
@@ -288,22 +309,6 @@ final class ConnectionManager: @unchecked Sendable {
     /// serial 是否为 WiFi/TCP 地址（形如 `ip:port`）。
     static func isWifiSerial(_ s: String) -> Bool {
         s.contains(":")
-    }
-
-    /// 找已连接的 WiFi 设备（serial 含 `:`，排除 loopback 如 127.x 的模拟器/转发设备）。
-    static func findWifiSerial() -> String? {
-        for d in listDevices() where d.state == "device" && isWifiSerial(d.serial) && !d.serial.hasPrefix("127.") {
-            return d.serial
-        }
-        return nil
-    }
-
-    /// 找已连接的 USB 设备（serial 不含 `:`）。
-    static func findUsbSerial() -> String? {
-        for d in listDevices() where d.state == "device" && !isWifiSerial(d.serial) {
-            return d.serial
-        }
-        return nil
     }
 
     /// 通过 USB 启用 adb over WiFi：取 WiFi IP → `adb tcpip 5555` → `adb connect ip:5555`。

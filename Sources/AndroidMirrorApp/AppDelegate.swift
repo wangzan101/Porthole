@@ -1,42 +1,58 @@
 import AppKit
 import AndroidMirrorCore
 
-/// App 组装：设备列表窗口、设置窗口、菜单，以及当前镜像会话的创建与销毁。
-/// 镜像相关逻辑（连接 / 解码 / 输入 / 窗口）都在 MirrorSession 里。
+/// App 组装：设备列表窗口、设置窗口、菜单栏图标、菜单，以及各设备镜像会话的创建与销毁。
+/// 每台设备一个 MirrorSession（各自窗口、各自端口），可同时镜像多台。
+/// 菜单命令与 Mac → 手机剪贴板发给「最近获得焦点」的那台。
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let appName = "Android Mirror"
     private let hubModel = HubModel()
     private var homeWindowController: HomeWindowController!
     private var settingsWindowController: SettingsWindowController?
+    private var statusItemController: StatusItemController!
     private var clipboardMonitor: ClipboardMonitor!
-    /// 当前镜像会话（第一步只支持同时镜像一台）。
-    private var activeSession: MirrorSession?
+    /// serial → 会话。
+    private var sessions: [String: MirrorSession] = [:]
+    /// 最近获得焦点的会话 serial。
+    private var focusedSerial: String?
+
+    private var focusedSession: MirrorSession? {
+        if let s = sessions.values.first(where: \.isKey) { return s }
+        if let serial = focusedSerial, let s = sessions[serial] { return s }
+        return sessions.count == 1 ? sessions.values.first : nil
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         hubModel.onConnect = { [weak self] device in self?.connect(device) }
-        hubModel.onDisconnect = { [weak self] in self?.activeSession?.close() }
-        hubModel.onShowMirror = { [weak self] in self?.activeSession?.showWindow() }
+        hubModel.onDisconnect = { [weak self] serial in self?.sessions[serial]?.close() }
+        hubModel.onShowMirror = { [weak self] serial in self?.sessions[serial]?.showWindow() }
         hubModel.onOpenSettings = { [weak self] in self?.showSettings() }
+        hubModel.onUsbAttached = { [weak self] devices in self?.autoMirror(devices) }
         homeWindowController = HomeWindowController(model: hubModel)
+        statusItemController = StatusItemController(model: hubModel)
+        statusItemController.onShowDeviceList = { [weak self] in self?.showDeviceList() }
+        statusItemController.onDisconnectAll = { [weak self] in self?.disconnectAll() }
 
-        // 剪贴板双向同步：Mac 复制 → 当前会话；手机复制 → Mac。
+        // 剪贴板双向同步：Mac 复制 → 焦点会话；任一手机复制 → Mac。
         clipboardMonitor = ClipboardMonitor()
-        clipboardMonitor.onChange = { [weak self] text in self?.activeSession?.sendClipboard(text) }
+        clipboardMonitor.onChange = { [weak self] text in self?.focusedSession?.sendClipboard(text) }
         clipboardMonitor.start()
 
         buildMenu()
+        hubModel.start()
         homeWindowController.showHome()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        activeSession?.terminate()
+        hubModel.stop()
+        for s in sessions.values { s.terminate() }
     }
 
     /// 点 Dock 图标：有会话回到镜像窗口，否则打开设备列表。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
-            if let s = activeSession { s.showWindow() } else { homeWindowController.showHome() }
+            if let s = focusedSession ?? sessions.values.first { s.showWindow() } else { homeWindowController.showHome() }
         }
         return true
     }
@@ -44,29 +60,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: - 会话
 
     private func connect(_ device: Device) {
-        if let s = activeSession {
-            if s.device.serial == device.serial { s.showWindow(); return }
-            s.close() // 切换设备：先关掉旧会话
-        }
-        let session = MirrorSession(device: device)
+        if let s = sessions[device.serial] { s.showWindow(); return }
+        let session = MirrorSession(device: device, cascadeIndex: sessions.count)
+        let serial = device.serial
         session.onStateChange = { [weak self, weak session] state in
-            guard let self, let session, self.activeSession === session else { return }
-            self.hubModel.activeState = state
+            guard let self, let session, self.sessions[serial] === session else { return }
+            self.hubModel.sessionStates[serial] = state
         }
         session.onEnded = { [weak self, weak session] in
-            guard let self, let session, self.activeSession === session else { return }
-            self.activeSession = nil
-            self.hubModel.activeSerial = nil
-            self.hubModel.activeState = nil
-            self.homeWindowController.showHome()
+            guard let self, let session, self.sessions[serial] === session else { return }
+            self.sessions[serial] = nil
+            self.hubModel.sessionStates[serial] = nil
+            if self.focusedSerial == serial { self.focusedSerial = nil }
+            if self.sessions.isEmpty { self.homeWindowController.showHome() }
         }
+        session.onFocus = { [weak self] in self?.focusedSerial = serial }
         session.onDeviceClipboard = { [weak self] text in self?.clipboardMonitor.setFromDevice(text) }
         session.onOpenSettings = { [weak self] in self?.showSettings() }
-        activeSession = session
-        hubModel.activeSerial = device.serial
-        hubModel.activeState = session.state
-        homeWindowController.hideHome()
+        sessions[serial] = session
+        focusedSerial = serial
+        hubModel.sessionStates[serial] = session.state
         session.start()
+    }
+
+    /// 插上 USB 自动镜像（设置里可关）。同一台手机已经通过 WiFi 在镜像时不重复开。
+    private func autoMirror(_ devices: [Device]) {
+        guard AppPreferences.autoMirrorUsb else { return }
+        for d in devices where sessions[d.serial] == nil {
+            let twinMirroring = hubModel.entries.first { $0.device.serial == d.serial }?.twin
+                .map { sessions[$0.serial] != nil } ?? false
+            if twinMirroring { continue }
+            print("[auto] 插入 USB 设备 \(d.serial)，自动镜像")
+            connect(d)
+        }
+    }
+
+    private func disconnectAll() {
+        for s in sessions.values { s.close() }
     }
 
     // MARK: - 窗口
@@ -74,7 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func showSettings() {
         if settingsWindowController == nil {
             settingsWindowController = SettingsWindowController { [weak self] _ in
-                self?.activeSession?.reconnect()
+                guard let self else { return }
+                for s in self.sessions.values { s.reconnect() }
             }
         }
         settingsWindowController?.present()
@@ -84,21 +115,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         homeWindowController.showHome()
     }
 
-    @objc func showMirrorWindow() {
-        activeSession?.showWindow()
+    @objc func disconnectActive() {
+        focusedSession?.close()
     }
 
-    @objc func disconnectActive() {
-        activeSession?.close()
+    @objc func disconnectAllAction() {
+        disconnectAll()
     }
 
     @objc func reconnectActive() {
-        activeSession?.reconnect()
+        focusedSession?.reconnect()
     }
 
-    @objc func navBack() { activeSession?.sendAndroidKey(KeycodeMap.back) }
-    @objc func navHome() { activeSession?.sendAndroidKey(KeycodeMap.home) }
-    @objc func navRecents() { activeSession?.sendAndroidKey(KeycodeMap.appSwitch) }
+    @objc func navBack() { focusedSession?.sendAndroidKey(KeycodeMap.back) }
+    @objc func navHome() { focusedSession?.sendAndroidKey(KeycodeMap.home) }
+    @objc func navRecents() { focusedSession?.sendAndroidKey(KeycodeMap.appSwitch) }
 
     @objc func showAbout() {
         NSApp.orderFrontStandardAboutPanel(nil)
@@ -106,9 +137,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
-        case #selector(showMirrorWindow), #selector(disconnectActive), #selector(reconnectActive),
+        case #selector(disconnectActive), #selector(reconnectActive),
              #selector(navBack), #selector(navHome), #selector(navRecents):
-            return activeSession != nil
+            return focusedSession != nil
+        case #selector(disconnectAllAction):
+            return !sessions.isEmpty
         default:
             return true
         }
@@ -151,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         deviceMenu.addItem(.separator())
         deviceMenu.addItem(item("重新连接", #selector(reconnectActive), "r"))
         deviceMenu.addItem(item("断开连接", #selector(disconnectActive)))
+        deviceMenu.addItem(item("全部断开", #selector(disconnectAllAction)))
 
         let windowMenu = addSubmenu(to: mainMenu, title: "窗口")
         windowMenu.addItem(NSMenuItem(title: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
@@ -158,7 +192,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windowMenu.addItem(NSMenuItem(title: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         windowMenu.addItem(.separator())
         windowMenu.addItem(item("设备列表", #selector(showDeviceList), "1"))
-        windowMenu.addItem(item("镜像窗口", #selector(showMirrorWindow), "2"))
         windowMenu.addItem(.separator())
         windowMenu.addItem(NSMenuItem(title: "前置全部窗口", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: ""))
 

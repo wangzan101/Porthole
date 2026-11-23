@@ -14,6 +14,8 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
     var onClose: (() -> Void)?
     /// 窗口失去键盘焦点（切到别的窗口 / App）时回调。
     var onResignKey: (() -> Void)?
+    /// 窗口成为键盘焦点时回调（AppDelegate 据此决定菜单 / 剪贴板发给哪台设备）。
+    var onBecomeKey: (() -> Void)?
 
     private let navBarHeight: CGFloat = 44
     private var navBarExpanded = false
@@ -28,7 +30,8 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
     private var videoWidth = 0
     private var videoHeight = 0
 
-    init(serial: String, title: String) {
+    /// 没有记住位置的新窗口按已打开窗口数错开，避免多台设备叠在一起。
+    init(serial: String, title: String, cascadeIndex: Int = 0) {
         let initial = NSRect(x: 0, y: 0, width: 360, height: 780)
         mirrorView = MirrorView(frame: initial)
         guard let r = MetalRenderer(view: mirrorView) else { fatalError("Metal 不可用") }
@@ -70,7 +73,13 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
 
         // 按设备记住窗口位置与宽度（高度随宽高比自动算）。
         win.setFrameAutosaveName("mirror-\(serial)")
-        if win.frame.origin == .zero { win.center() }
+        if win.frame.origin == .zero {
+            win.center()
+            if cascadeIndex > 0 {
+                win.setFrameOrigin(NSPoint(x: win.frame.minX + CGFloat(cascadeIndex) * 40,
+                                           y: win.frame.minY - CGFloat(cascadeIndex) * 30))
+            }
+        }
         win.makeFirstResponder(mirrorView)
 
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] event in
@@ -98,6 +107,10 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     // MARK: - NSWindowDelegate
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        onBecomeKey?()
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         onResignKey?()

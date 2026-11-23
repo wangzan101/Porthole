@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import AndroidMirrorCore
 
-/// 设备列表窗口（启动即显示）：列出 USB / WiFi / 模拟器设备，点「连接」开始镜像；底部可无线连接。
+/// 设备列表窗口（启动即显示）：列出 USB / WiFi / 模拟器设备，每台可单独连接 / 断开，可同时镜像多台；底部可无线连接。
 final class HomeWindowController: NSWindowController, NSWindowDelegate {
     let model: HubModel
 
@@ -24,9 +24,10 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate {
     /// 设备数 / 提示文字变化时，窗口高度跟着内容调整（顶部锚定）。
     private func observeLayout() {
         withObservationTracking {
-            _ = model.devices.count
+            _ = model.entries.count
             _ = model.hasLoaded
             _ = model.manualError
+            _ = model.notice?.text
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -51,19 +52,10 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func showHome() {
-        model.startPolling()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func hideHome() {
-        window?.orderOut(nil)
-        model.stopPolling()
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        model.stopPolling()
-    }
 }
 
 // MARK: - SwiftUI
@@ -88,7 +80,7 @@ struct HomeView: View {
     }
 
     private var listHeight: CGFloat {
-        let rows = CGFloat(min(model.devices.count, 5))
+        let rows = CGFloat(min(model.entries.count, 5))
         return rows * DeviceRow.height + max(0, rows - 1)
     }
 
@@ -97,7 +89,7 @@ struct HomeView: View {
         if !model.hasLoaded {
             HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
                 .frame(minHeight: 120)
-        } else if model.devices.isEmpty {
+        } else if model.entries.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "cable.connector")
                     .font(.system(size: 30))
@@ -113,9 +105,9 @@ struct HomeView: View {
             // 行高固定，列表高度按行数算；超过 5 台开始滚动，窗口不会无限长高。
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(Array(model.devices.enumerated()), id: \.element.id) { index, device in
+                    ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
                         if index > 0 { Divider().padding(.leading, 52) }
-                        DeviceRow(device: device, model: model)
+                        DeviceRow(entry: entry, model: model)
                             .frame(height: DeviceRow.height)
                     }
                 }
@@ -125,6 +117,17 @@ struct HomeView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+        }
+        if let notice = model.notice {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                    .foregroundStyle(notice.isError ? .orange : .green)
+                Text(notice.text).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                Button { model.dismissNotice() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+            }
+            .font(.caption)
         }
     }
 
@@ -155,10 +158,11 @@ struct HomeView: View {
 private struct DeviceRow: View {
     static let height: CGFloat = 56
 
-    let device: Device
+    let entry: DeviceEntry
     let model: HubModel
 
-    private var isActive: Bool { model.activeSerial == device.serial }
+    private var device: Device { entry.device }
+    private var state: ConnectionState? { model.sessionStates[device.serial] }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -177,7 +181,7 @@ private struct DeviceRow: View {
                 } else {
                     HStack(spacing: 4) {
                         Image(systemName: transportIcon).imageScale(.small)
-                        Text("\(device.transportLabel) · \(device.serial)").lineLimit(1).truncationMode(.middle)
+                        Text(subtitle).lineLimit(1).truncationMode(.middle)
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -188,9 +192,17 @@ private struct DeviceRow: View {
         }
         .padding(.horizontal, 12)
         .contentShape(Rectangle())
+        .contextMenu { moreMenu }
+    }
+
+    private var subtitle: String {
+        var s = "\(device.transportLabel) · \(device.serial)"
+        if entry.twin != nil { s = "USB + WiFi · \(device.serial)" }
+        return s
     }
 
     private var transportIcon: String {
+        if entry.twin != nil { return "cable.connector" }
         switch device.transport {
         case .usb: return "cable.connector"
         case .wifi: return "wifi"
@@ -200,19 +212,50 @@ private struct DeviceRow: View {
 
     @ViewBuilder
     private var trailing: some View {
-        if isActive {
-            HStack(spacing: 8) {
-                if let s = model.activeState {
-                    Text(s.shortLabel)
-                        .font(.caption)
-                        .foregroundStyle(s == .streaming ? .green : .secondary)
-                }
-                Button("显示") { model.onShowMirror?() }
-                Button("断开") { model.onDisconnect?() }
+        HStack(spacing: 8) {
+            if model.switchingToWifi.contains(device.serial) {
+                ProgressView().controlSize(.small)
+                Text("切换无线…").font(.caption).foregroundStyle(.secondary)
             }
-        } else if device.isOnline {
-            Button("连接") { model.onConnect?(device) }
-                .buttonStyle(.borderedProminent)
+            if let state {
+                Text(state.shortLabel)
+                    .font(.caption)
+                    .foregroundStyle(state == .streaming ? .green : (state.isBusy ? .secondary : .orange))
+                Button("显示") { model.onShowMirror?(device.serial) }
+                Button("断开") { model.onDisconnect?(device.serial) }
+            } else if device.isOnline {
+                Button("连接") { model.onConnect?(device) }
+                    .buttonStyle(.borderedProminent)
+            }
+            if hasMoreMenu {
+                Menu { moreMenu } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+            }
+        }
+    }
+
+    private var hasMoreMenu: Bool {
+        device.isOnline && (device.isUsb || device.isWifi)
+    }
+
+    @ViewBuilder
+    private var moreMenu: some View {
+        if device.isOnline && device.isUsb && entry.twin == nil {
+            Button("切换为无线连接") { Task { await model.switchToWifi(device) } }
+                .disabled(model.switchingToWifi.contains(device.serial))
+        }
+        if let twin = entry.twin {
+            Button("通过 WiFi 镜像") { model.onConnect?(twin) }
+            Button("断开 WiFi 连接") { model.disconnectWifi(twin.serial) }
+        }
+        if device.isWifi {
+            Button("断开 WiFi 连接") { model.disconnectWifi(device.serial) }
+        }
+        Button("复制序列号") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(device.serial, forType: .string)
         }
     }
 }

@@ -15,6 +15,8 @@ final class MirrorSession: @unchecked Sendable {
     @MainActor var onEnded: (() -> Void)?
     /// 手机剪贴板有新内容（主线程）。
     @MainActor var onDeviceClipboard: ((String) -> Void)?
+    /// 镜像窗口成为焦点（主线程）。
+    @MainActor var onFocus: (() -> Void)?
     /// 点了底栏 ⚙️（主线程）。
     @MainActor var onOpenSettings: (() -> Void)?
 
@@ -37,9 +39,9 @@ final class MirrorSession: @unchecked Sendable {
     @MainActor private var ended = false
 
     @MainActor
-    init(device: Device) {
+    init(device: Device, cascadeIndex: Int = 0) {
         self.device = device
-        let wc = MirrorWindowController(serial: device.serial, title: device.displayName)
+        let wc = MirrorWindowController(serial: device.serial, title: device.displayName, cascadeIndex: cascadeIndex)
         windowController = wc
         renderer = wc.renderer
         wireUI()
@@ -87,6 +89,9 @@ final class MirrorSession: @unchecked Sendable {
         conn.cleanup()
     }
 
+    /// 窗口当前是否为键盘焦点。
+    @MainActor var isKey: Bool { windowController.window?.isKeyWindow == true }
+
     @MainActor
     func showWindow() {
         windowController.window?.makeKeyAndOrderFront(nil)
@@ -104,7 +109,7 @@ final class MirrorSession: @unchecked Sendable {
         }
         connection = conn
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            conn.run { fd in self?.videoLoop(fd: fd) ?? false }
+            conn.run { fd in self?.videoLoop(fd: fd) ?? .noData }
         }
     }
 
@@ -153,13 +158,13 @@ final class MirrorSession: @unchecked Sendable {
         }
     }
 
-    /// 读视频流直到断开；返回是否解出过至少一帧（用于区分「断流」与「连不上」）。
-    private func videoLoop(fd: Int32) -> Bool {
+    /// 读视频流直到断开；返回是否出过画面 / 没收到数据 / 收到但解不了（用于给出准确的失败原因）。
+    private func videoLoop(fd: Int32) -> ConnectionManager.VideoResult {
         decoder.reset()
         frameLock.lock(); awaitingFirstFrame = true; frameLock.unlock()
 
         var nameBuf = [UInt8](repeating: 0, count: 64)
-        guard ConnectionManager.readAll(fd, &nameBuf, 64) else { return false }
+        guard ConnectionManager.readAll(fd, &nameBuf, 64) else { return .noData }
         let name = String(bytes: nameBuf.prefix { $0 != 0 }, encoding: .utf8) ?? ""
         if !name.isEmpty {
             DispatchQueue.main.async { [weak self] in
@@ -167,7 +172,7 @@ final class MirrorSession: @unchecked Sendable {
             }
         }
 
-        guard let codec = ConnectionManager.readU32(fd) else { return false }
+        guard let codec = ConnectionManager.readU32(fd) else { return .noData }
         decoder.codec = (codec == 0x68323635) ? .h265 : .h264
 
         // 首帧看门狗：10 秒内解不出画面就判失败（收不到数据靠 recv 超时，收到但解不了靠计时）。
@@ -201,7 +206,8 @@ final class MirrorSession: @unchecked Sendable {
         }
         frameLock.lock(); let gotFrame = !awaitingFirstFrame; frameLock.unlock()
         print("[video] 流结束, 共 \(frameCount) 包, 出画面=\(gotFrame)")
-        return gotFrame
+        if gotFrame { return .streamed }
+        return frameCount == 0 ? .noData : .undecodable
     }
 
     // MARK: - 输入
@@ -211,6 +217,7 @@ final class MirrorSession: @unchecked Sendable {
         let wc = windowController!
         wc.onClose = { [weak self] in self?.handleWindowClosed() }
         wc.onResignKey = { [weak self] in self?.releaseAllKeys() }
+        wc.onBecomeKey = { [weak self] in self?.onFocus?() }
         wc.overlay.onRetry = { [weak self] in self?.retry() }
         wc.overlay.onDisconnect = { [weak self] in self?.close() }
         wc.navBar.onBack = { [weak self] in self?.sendAndroidKey(KeycodeMap.back) }

@@ -2,15 +2,25 @@ import Foundation
 import Observation
 import AndroidMirrorCore
 
-/// 设备列表窗口的数据模型：定时刷新 adb 设备（后台线程），并反映当前镜像会话状态。
+/// 设备数据中心：设备列表（track-devices 推送）、每台设备的镜像状态、无线连接操作。
+/// 设备列表窗口和菜单栏图标共用这一个模型。
 @MainActor @Observable
 final class HubModel {
+    /// adb 报告的原始设备列表。
     private(set) var devices: [Device] = []
+    /// 展示用的行：同一台手机的 USB + WiFi 合并。
+    private(set) var entries: [DeviceEntry] = []
     private(set) var hasLoaded = false
 
-    /// 当前正在镜像的设备与状态。
-    var activeSerial: String?
-    var activeState: ConnectionState?
+    /// 正在镜像的设备 → 连接状态（会话结束即移除）。
+    var sessionStates: [String: ConnectionState] = [:] {
+        didSet { if Set(oldValue.keys) != Set(sessionStates.keys) { regroup() } }
+    }
+
+    /// 正在执行「切换为无线」的 USB serial。
+    private(set) var switchingToWifi: Set<String> = []
+    /// 列表下方的一次性提示（成功 / 失败）。
+    private(set) var notice: (text: String, isError: Bool)?
 
     /// 无线连接输入框。
     var manualHost = ""
@@ -18,34 +28,89 @@ final class HubModel {
     private(set) var manualError: String?
 
     @ObservationIgnored var onConnect: ((Device) -> Void)?
-    @ObservationIgnored var onDisconnect: (() -> Void)?
-    @ObservationIgnored var onShowMirror: (() -> Void)?
+    @ObservationIgnored var onDisconnect: ((String) -> Void)?
+    @ObservationIgnored var onShowMirror: ((String) -> Void)?
     @ObservationIgnored var onOpenSettings: (() -> Void)?
+    /// 新插入（或刚授权）的 USB 设备，用于「插上自动镜像」。启动时已在的设备不算。
+    @ObservationIgnored var onUsbAttached: (([Device]) -> Void)?
 
-    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private let tracker = DeviceTracker()
+    /// WiFi serial → 手机 ro.serialno，用来认出「同一台手机」。
+    @ObservationIgnored private var physicalSerials: [String: String] = [:]
+    @ObservationIgnored private var lookingUp: Set<String> = []
 
-    func startPolling() {
-        guard pollTask == nil else { return }
-        pollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.refresh()
-                try? await Task.sleep(for: .seconds(2))
+    func start() {
+        tracker.onChange = { [weak self] list in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.update(list) } }
+        }
+        tracker.start()
+    }
+
+    func stop() {
+        tracker.stop()
+    }
+
+    func isMirroring(_ serial: String) -> Bool { sessionStates[serial] != nil }
+
+    private func update(_ list: [Device]) {
+        let previous = devices
+        let wasLoaded = hasLoaded
+        if list != devices { devices = list }
+        hasLoaded = true
+        resolvePhysicalSerials()
+        regroup()
+        if wasLoaded {
+            let fresh = DeviceGrouping.newlyOnlineUsb(previous: previous, current: list)
+            if !fresh.isEmpty { onUsbAttached?(fresh) }
+        }
+    }
+
+    private func regroup() {
+        let e = DeviceGrouping.entries(devices, physicalSerials: physicalSerials, pinned: Set(sessionStates.keys))
+        if e != entries { entries = e }
+    }
+
+    /// 后台查 WiFi 设备的 ro.serialno（每个 serial 只查一次）。
+    private func resolvePhysicalSerials() {
+        for d in devices where d.isWifi && d.isOnline && physicalSerials[d.serial] == nil && !lookingUp.contains(d.serial) {
+            let serial = d.serial
+            lookingUp.insert(serial)
+            Task {
+                let phys = await Task.detached { ConnectionManager.physicalSerial(of: serial) }.value
+                lookingUp.remove(serial)
+                guard let phys else { return }
+                physicalSerials[serial] = phys
+                regroup()
             }
         }
     }
 
-    func stopPolling() {
-        pollTask?.cancel()
-        pollTask = nil
+    // MARK: - 无线
+
+    /// USB 设备一键开启无线调试并连上（之后可拔线）。
+    func switchToWifi(_ device: Device) async {
+        guard device.isUsb, !switchingToWifi.contains(device.serial) else { return }
+        switchingToWifi.insert(device.serial)
+        notice = nil
+        let usb = device.serial
+        let wifi = await Task.detached { ConnectionManager.enableWifiOverUsb(usbSerial: usb) }.value
+        switchingToWifi.remove(device.serial)
+        if let wifi {
+            physicalSerials[wifi] = usb
+            regroup()
+            notice = ("\(device.displayName) 已通过 WiFi 连接（\(wifi)），现在可以拔掉数据线", false)
+        } else {
+            notice = ("\(device.displayName) 切换无线失败：请确认手机已连上 WiFi", true)
+        }
     }
 
-    func refresh() async {
-        let list = await Task.detached { ConnectionManager.listDevices() }.value
-        // 在线的排前面，其余保持 adb 顺序。
-        let sorted = list.filter(\.isOnline) + list.filter { !$0.isOnline }
-        if sorted != devices { devices = sorted }
-        hasLoaded = true
+    /// 断开一个 WiFi 连接（adb disconnect）。
+    func disconnectWifi(_ serial: String) {
+        if isMirroring(serial) { onDisconnect?(serial) }
+        Task.detached { _ = ConnectionManager.runAdbRaw(["disconnect", serial]) }
     }
+
+    func dismissNotice() { notice = nil }
 
     /// 手动 `adb connect`，成功后直接开始镜像。
     func connectManual() async {
@@ -60,7 +125,8 @@ final class HubModel {
             return
         }
         manualHost = ""
-        await refresh()
+        let list = await Task.detached { ConnectionManager.listDevices() }.value
+        update(list)
         let device = devices.first { $0.serial == serial } ?? Device(serial: serial, state: "device")
         onConnect?(device)
     }

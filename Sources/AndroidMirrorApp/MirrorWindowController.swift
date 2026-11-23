@@ -12,6 +12,8 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
 
     /// 窗口被关闭（红色按钮 / ⌘W / 断开）时回调。
     var onClose: (() -> Void)?
+    /// 窗口失去键盘焦点（切到别的窗口 / App）时回调。
+    var onResignKey: (() -> Void)?
 
     private let navBarHeight: CGFloat = 44
     private var navBarExpanded = false
@@ -96,6 +98,10 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     // MARK: - NSWindowDelegate
+
+    func windowDidResignKey(_ notification: Notification) {
+        onResignKey?()
+    }
 
     func windowWillClose(_ notification: Notification) {
         if let m = mouseMonitor { NSEvent.removeMonitor(m) }

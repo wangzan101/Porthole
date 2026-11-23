@@ -210,6 +210,7 @@ final class MirrorSession: @unchecked Sendable {
     private func wireUI() {
         let wc = windowController!
         wc.onClose = { [weak self] in self?.handleWindowClosed() }
+        wc.onResignKey = { [weak self] in self?.releaseAllKeys() }
         wc.overlay.onRetry = { [weak self] in self?.retry() }
         wc.overlay.onDisconnect = { [weak self] in self?.close() }
         wc.navBar.onBack = { [weak self] in self?.sendAndroidKey(KeycodeMap.back) }
@@ -292,6 +293,15 @@ final class MirrorSession: @unchecked Sendable {
     @MainActor
     private func handleFlagsChanged(_ modifiers: NSEvent.ModifierFlags) {
         currentModifiers = hidModifiers(from: modifiers)
+        sendKeyboardReport()
+    }
+
+    /// 失焦时松开所有键与修饰键：keyUp 会发到新的前台窗口，手机收不到，必须主动补一份空报告。
+    @MainActor
+    private func releaseAllKeys() {
+        guard hidKeyboard.hasPressedKeys || currentModifiers != 0 else { return }
+        hidKeyboard.releaseAll()
+        currentModifiers = 0
         sendKeyboardReport()
     }
 

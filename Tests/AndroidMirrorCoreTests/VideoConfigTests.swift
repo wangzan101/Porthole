@@ -1,48 +1,47 @@
-#if canImport(XCTest)
-import XCTest
+import Foundation
+import Testing
 @testable import AndroidMirrorCore
 
-final class VideoConfigTests: XCTestCase {
-    func testBalancedPreset() {
+@Suite struct VideoConfigTests {
+    @Test func balancedPreset() {
         let c = VideoPreset.balanced.config
-        XCTAssertEqual(c.codec, "h265")
-        XCTAssertEqual(c.maxSize, "1440")
-        XCTAssertEqual(c.bitRate, "8000000")
-        XCTAssertEqual(c.maxFps, "45")
+        #expect(c.codec == "h265")
+        #expect(c.maxSize == "1440")
+        #expect(c.bitRate == "8000000")
+        #expect(c.maxFps == "45")
     }
 
-    func testFluentPreset() {
+    @Test func fluentPreset() {
         let c = VideoPreset.fluent.config
-        XCTAssertEqual(c.codec, "h265")
-        XCTAssertEqual(c.maxSize, "720")
-        XCTAssertEqual(c.bitRate, "4000000")
-        XCTAssertEqual(c.maxFps, "30")
+        #expect(c.codec == "h265")
+        #expect(c.maxSize == "720")
+        #expect(c.bitRate == "4000000")
+        #expect(c.maxFps == "30")
     }
 
-    func testSharpPreset() {
+    @Test func sharpPreset() {
         let c = VideoPreset.sharp.config
-        XCTAssertEqual(c.codec, "h265")
-        XCTAssertEqual(c.maxSize, "1920")
-        XCTAssertEqual(c.bitRate, "12000000")
-        XCTAssertEqual(c.maxFps, "60")
+        #expect(c.codec == "h265")
+        #expect(c.maxSize == "1920")
+        #expect(c.bitRate == "12000000")
+        #expect(c.maxFps == "60")
     }
 
-    func testSettingsRoundTrip() {
+    @Test func settingsRoundTrip() {
         let suite = "test_video_config_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let config = VideoConfig(codec: "h264", maxSize: "1080", bitRate: "6000000", maxFps: "30")
         Settings.save(config, to: defaults)
-        XCTAssertEqual(Settings.load(from: defaults), config)
+        #expect(Settings.load(from: defaults) == config)
     }
 
-    func testSettingsDefaultWhenEmpty() {
+    @Test func settingsDefaultWhenEmpty() {
         let suite = "test_video_config_empty_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        XCTAssertEqual(Settings.load(from: defaults), VideoPreset.balanced.config)
+        #expect(Settings.load(from: defaults) == VideoPreset.balanced.config)
     }
 }
-#endif

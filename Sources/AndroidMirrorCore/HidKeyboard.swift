@@ -21,6 +21,14 @@ public struct HidKeyboard {
         pressed.removeAll { $0 == usage }
     }
 
+    /// 松开所有键（窗口失去焦点时调用，避免手机端认为某键一直按着）。
+    public mutating func releaseAll() {
+        pressed.removeAll()
+    }
+
+    /// 是否有键处于按下状态。
+    public var hasPressedKeys: Bool { !pressed.isEmpty }
+
     /// 生成 8 字节 HID 键盘输入报告：`[modifiers, reserved(0), key0..key5]`。
     public func report(modifiers: UInt8) -> [UInt8] {
         var r = [UInt8](repeating: 0, count: 8)

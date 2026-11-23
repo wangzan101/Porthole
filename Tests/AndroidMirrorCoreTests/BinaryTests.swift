@@ -1,48 +1,46 @@
-#if canImport(XCTest)
-import XCTest
+import Testing
 @testable import AndroidMirrorCore
 
-final class BinaryTests: XCTestCase {
-    func testReadU16be() {
-        XCTAssertEqual(Binary.readU16be([0x12, 0x34], 0), 0x1234)
+@Suite struct BinaryTests {
+    @Test func readU16be() {
+        #expect(Binary.readU16be([0x12, 0x34], 0) == 0x1234)
     }
 
-    func testReadU32be() {
-        XCTAssertEqual(Binary.readU32be([0x68, 0x32, 0x36, 0x34], 0), 0x68323634)
+    @Test func readU32be() {
+        #expect(Binary.readU32be([0x68, 0x32, 0x36, 0x34], 0) == 0x68323634)
     }
 
-    func testReadU64be() {
-        XCTAssertEqual(Binary.readU64be([UInt8](repeating: 0xFF, count: 8), 0), UInt64.max)
+    @Test func readU64be() {
+        #expect(Binary.readU64be([UInt8](repeating: 0xFF, count: 8), 0) == UInt64.max)
     }
 
-    func testWriteU16be() {
+    @Test func writeU16be() {
         var buf = [UInt8](repeating: 0, count: 2)
         Binary.writeU16be(&buf, 0, 0xABCD)
-        XCTAssertEqual(buf, [0xAB, 0xCD])
+        #expect(buf == [0xAB, 0xCD])
     }
 
-    func testWriteU32be() {
+    @Test func writeU32be() {
         var buf = [UInt8](repeating: 0, count: 4)
         Binary.writeU32be(&buf, 0, 0x68323634)
-        XCTAssertEqual(buf, [0x68, 0x32, 0x36, 0x34])
+        #expect(buf == [0x68, 0x32, 0x36, 0x34])
     }
 
-    func testWriteI16fpPositiveOne() {
+    @Test func writeI16fpPositiveOne() {
         var buf = [UInt8](repeating: 0, count: 2)
         Binary.writeI16fp(&buf, 0, 1.0)
-        XCTAssertEqual(Binary.readU16be(buf, 0), 0x7FFF)
+        #expect(Binary.readU16be(buf, 0) == 0x7FFF)
     }
 
-    func testWriteI16fpNegativeOne() {
+    @Test func writeI16fpNegativeOne() {
         var buf = [UInt8](repeating: 0, count: 2)
         Binary.writeI16fp(&buf, 0, -1.0)
-        XCTAssertEqual(Binary.readU16be(buf, 0), 0x8001)
+        #expect(Binary.readU16be(buf, 0) == 0x8001)
     }
 
-    func testWriteU64beMax() {
+    @Test func writeU64beMax() {
         var buf = [UInt8](repeating: 0, count: 8)
         Binary.writeU64be(&buf, 0, UInt64.max)
-        XCTAssertEqual(buf, [UInt8](repeating: 0xFF, count: 8))
+        #expect(buf == [UInt8](repeating: 0xFF, count: 8))
     }
 }
-#endif

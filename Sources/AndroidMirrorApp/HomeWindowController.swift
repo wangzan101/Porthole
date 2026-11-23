@@ -18,6 +18,34 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: win)
         win.delegate = self
         win.center()
+        observeLayout()
+    }
+
+    /// 设备数 / 提示文字变化时，窗口高度跟着内容调整（顶部锚定）。
+    private func observeLayout() {
+        withObservationTracking {
+            _ = model.devices.count
+            _ = model.hasLoaded
+            _ = model.manualError
+        } onChange: { [weak self] in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    self?.fitWindowToContent()
+                    self?.observeLayout()
+                }
+            }
+        }
+    }
+
+    private func fitWindowToContent() {
+        guard let win = window, let view = win.contentView else { return }
+        view.layoutSubtreeIfNeeded()
+        let size = view.fittingSize
+        guard size.height > 0, abs(size.height - view.frame.height) > 0.5 else { return }
+        var frame = win.frameRect(forContentRect: NSRect(origin: .zero, size: size))
+        frame.origin.x = win.frame.minX
+        frame.origin.y = win.frame.maxY - frame.height
+        win.setFrame(frame, display: true, animate: win.isVisible)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -59,6 +87,11 @@ struct HomeView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    private var listHeight: CGFloat {
+        let rows = CGFloat(min(model.devices.count, 5))
+        return rows * DeviceRow.height + max(0, rows - 1)
+    }
+
     @ViewBuilder
     private var deviceSection: some View {
         if !model.hasLoaded {
@@ -77,12 +110,19 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 120)
         } else {
-            VStack(spacing: 0) {
-                ForEach(Array(model.devices.enumerated()), id: \.element.id) { index, device in
-                    if index > 0 { Divider().padding(.leading, 52) }
-                    DeviceRow(device: device, model: model)
+            // 行高固定，列表高度按行数算；超过 5 台开始滚动，窗口不会无限长高。
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(Array(model.devices.enumerated()), id: \.element.id) { index, device in
+                        if index > 0 { Divider().padding(.leading, 52) }
+                        DeviceRow(device: device, model: model)
+                            .frame(height: DeviceRow.height)
+                    }
                 }
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: listHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
             .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
         }
@@ -113,6 +153,8 @@ struct HomeView: View {
 }
 
 private struct DeviceRow: View {
+    static let height: CGFloat = 56
+
     let device: Device
     let model: HubModel
 
@@ -145,7 +187,6 @@ private struct DeviceRow: View {
             trailing
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 10)
         .contentShape(Rectangle())
     }
 

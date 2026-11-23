@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -47,3 +48,4 @@ final class HidKeyboardTests: XCTestCase {
         XCTAssertEqual(Array(report[2...]), [0x04, 0x05, 0x06, 0x07, 0x08, 0x09])
     }
 }
+#endif

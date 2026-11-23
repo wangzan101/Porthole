@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -28,3 +29,4 @@ final class TextInjectionTests: XCTestCase {
         XCTAssertEqual(TextInjection.steps(for: ""), [])
     }
 }
+#endif

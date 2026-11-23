@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -62,3 +63,4 @@ final class KeycodeMapTests: XCTestCase {
         XCTAssertNil(KeycodeMap.charKeycode(for: "!"))
     }
 }
+#endif

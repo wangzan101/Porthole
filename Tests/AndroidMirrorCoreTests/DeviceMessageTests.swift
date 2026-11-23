@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -65,3 +66,4 @@ final class DeviceMessageTests: XCTestCase {
         XCTAssertEqual(consumed, 9)
     }
 }
+#endif

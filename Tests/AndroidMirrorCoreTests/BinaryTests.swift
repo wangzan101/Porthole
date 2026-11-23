@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -44,3 +45,4 @@ final class BinaryTests: XCTestCase {
         XCTAssertEqual(buf, [UInt8](repeating: 0xFF, count: 8))
     }
 }
+#endif

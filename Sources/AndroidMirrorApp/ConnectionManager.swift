@@ -4,28 +4,50 @@ import AndroidMirrorCore
 
 /// adb + socket 连接管理，负责 push/reverse/spawn/accept 与断线重连。
 final class ConnectionManager: @unchecked Sendable {
-    // 依赖路径：优先 bundle 内资源（打包态），否则 fallback 到 Homebrew（开发态 swift run）。
-    static var adbPath: String {
-        let candidates = [Bundle.main.url(forResource: "adb", withExtension: nil)?.path].compactMap { $0 }
+    // 依赖路径：优先 bundle 内资源（打包态）→ 仓库 Resources/（开发态 swift build）→ 常见安装位置。
+    static let adbPath: String = {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let candidates = [
+            Bundle.main.url(forResource: "adb", withExtension: nil)?.path,
+            devResourcesDir?.appendingPathComponent("adb").path,
+            "/opt/homebrew/bin/adb",
+            "/usr/local/bin/adb",
+            "\(home)/Library/Android/sdk/platform-tools/adb",
+        ].compactMap { $0 }
         return ResourceLocator.firstExisting(candidates, fallback: "/opt/homebrew/bin/adb")
-    }
-    static var serverPath: String {
-        let candidates = [Bundle.main.url(forResource: "scrcpy-server", withExtension: "jar")?.path].compactMap { $0 }
-        return ResourceLocator.firstExisting(candidates, fallback: "/opt/homebrew/Cellar/scrcpy/5.0.1/share/scrcpy/scrcpy-server")
+    }()
+    static let serverPath: String = {
+        let candidates = [
+            Bundle.main.url(forResource: "scrcpy-server", withExtension: "jar")?.path,
+            devResourcesDir?.appendingPathComponent("scrcpy-server.jar").path,
+        ].compactMap { $0 }
+        return ResourceLocator.firstExisting(candidates, fallback: "/opt/homebrew/Cellar/scrcpy/\(scrcpyVersion)/share/scrcpy/scrcpy-server")
+    }()
+    /// 开发态：可执行文件在 <repo>/.build/<triple>/debug/ 下，往上三级是仓库根。
+    private static var devResourcesDir: URL? {
+        guard let exe = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
+        return exe.deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources")
     }
     static let port: UInt16 = 27183
     static let scrcpyVersion = "5.0.1"
 
-    /// 设备序列号（运行时可注入；重连循环中由 serialProvider 更新）。
-    var serial: String
+    /// 设备序列号（一个 ConnectionManager 只服务一台设备）。
+    let serial: String
 
     private var controlFd: Int32 = -1
     private var videoFd: Int32 = -1
+    private var listenFd: Int32 = -1
+    private var serverProcess: Process?
+    private var restartRequested = false
     private var stopped = false
     private let lock = NSLock()
 
     /// 设备剪贴板内容（server 主动上报）回调，在 drain 线程触发。
     var onDeviceClipboard: ((String) -> Void)?
+    /// 连接状态变化回调，在连接线程触发。
+    var onState: ((ConnectionState) -> Void)?
 
     init(serial: String) {
         self.serial = serial
@@ -75,49 +97,111 @@ final class ConnectionManager: @unchecked Sendable {
 
     // MARK: - 断线重连
 
-    /// 循环重连：每次重连前经 serialProvider 拿最新目标设备（可能已切换/拔插），
-    /// 无可用设备则短暂等待后重试（实现「插上自动连」）。stop() 可中断循环。
-    func run(videoHandler: (Int32) -> Void, serialProvider: () -> String?) {
-        while !isStopped() {
-            guard let target = serialProvider() else {
-                Thread.sleep(forTimeInterval: 0.5)
+    /// 单次连接的结果。
+    enum Outcome {
+        /// 出过画面，之后流结束（拔线 / 息屏 / 主动 disconnect）。
+        case streamed
+        /// 没能出画面，附带给用户看的原因。
+        case failed(String)
+    }
+
+    /// 重连循环（阻塞，在后台线程调用）：设备不在线时等待；连续失败 3 次放弃并上报 failed；
+    /// 出过画面后断开会自动重连。stop() 可中断循环。videoHandler 返回是否读到过至少一帧。
+    func run(videoHandler: (Int32) -> Bool) {
+        // 同一台设备同一时刻只允许一个循环（含收尾 cleanup），避免旧会话的 pkill 杀掉新会话的 server。
+        let serialLock = Self.runLock(for: serial)
+        serialLock.lock()
+        defer { serialLock.unlock() }
+        var policy = ReconnectPolicy()
+        var hadStream = false
+        var lastReason = ""
+        loop: while !isStopped() {
+            // 1. 设备是否在线（WiFi 设备不在线时先尝试 adb connect）。
+            var device = Self.listDevices().first { $0.serial == serial }
+            if Self.isWifiSerial(serial), device?.isOnline != true {
+                _ = Self.connectWifi(host: serial)
+                device = Self.listDevices().first { $0.serial == serial }
+            }
+            guard let device, device.isOnline else {
+                emit(.waitingForDevice(hint: device?.unavailableHint ?? "设备已断开，请重新插入 USB 或检查 WiFi"))
+                sleepUnlessStopped(1)
                 continue
             }
-            serial = target
-            if connectAndRun(videoHandler: videoHandler) {
-                print("[reconnect] 连接断开，1 秒后自动重连")
-                cleanup()
-                Thread.sleep(forTimeInterval: 1)
-            } else {
-                print("[reconnect] 连接失败，2 秒后重试")
-                Thread.sleep(forTimeInterval: 2)
+
+            // 2. 连接。
+            let isRetry = hadStream || policy.consecutiveFailures > 0
+            if isRetry {
+                emit(.reconnecting(attempt: policy.consecutiveFailures + 1, reason: lastReason))
+            }
+            _ = consumeRestartRequest()
+            var outcome = connectAndRun(showSteps: !isRetry, videoHandler: videoHandler)
+            cleanup()
+            if isStopped() { break }
+            let requested = consumeRestartRequest()
+            if case .failed = outcome, requested { outcome = .streamed }
+            switch outcome {
+            case .streamed:
+                print("[reconnect] 连接断开，自动重连")
+                policy.recordSuccess()
+                hadStream = true
+                lastReason = requested ? "正在应用新设置" : "画面流中断"
+                sleepUnlessStopped(0.5)
+            case .failed(let reason):
+                print("[reconnect] 连接失败: \(reason)")
+                lastReason = reason
+                if !policy.recordFailure() {
+                    emit(.failed(reason: reason))
+                    break loop
+                }
+                sleepUnlessStopped(policy.backoff)
             }
         }
-        print("[reconnect] 已停止")
+        if isStopped() { emit(.stopped) }
+        print("[reconnect] 循环结束")
+    }
+
+    private static let runLocksGuard = NSLock()
+    nonisolated(unsafe) private static var runLocks: [String: NSLock] = [:]
+
+    private static func runLock(for serial: String) -> NSLock {
+        runLocksGuard.lock(); defer { runLocksGuard.unlock() }
+        if let l = runLocks[serial] { return l }
+        let l = NSLock()
+        runLocks[serial] = l
+        return l
+    }
+
+    private func emit(_ state: ConnectionState) {
+        onState?(state)
+    }
+
+    private func sleepUnlessStopped(_ seconds: TimeInterval) {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !isStopped(), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
     }
 
     // MARK: - 单次连接
 
     /// 完成一次完整连接：push → reverse → listen → spawn(stay_awake=true) → accept(video,control) → 回调 videoHandler。
-    /// 成功返回 true（videoHandler 阻塞读流直到断开），失败返回 false。
-    func connectAndRun(videoHandler: (Int32) -> Void) -> Bool {
-        // WiFi 保活：serial 是 ip:port 时先确保 adb 已连接（断连后自动重连）。
-        ensureWifiConnected()
-
+    func connectAndRun(showSteps: Bool, videoHandler: (Int32) -> Bool) -> Outcome {
+        let step: (ConnectionStep) -> Void = { [weak self] s in if showSteps { self?.emit(.connecting(s)) } }
         let scid = String(format: "%08x", UInt32.random(in: 0..<0x80000000))
 
         // 1. push server
-        let (ps, _) = runAdb(["push", Self.serverPath, "/data/local/tmp/scrcpy-server.jar"])
-        guard ps == 0 else { print("[adb] push 失败"); return false }
-        print("[adb] push 成功")
+        step(.pushingServer)
+        let (ps, pout) = runAdb(["push", Self.serverPath, "/data/local/tmp/scrcpy-server.jar"])
+        guard ps == 0 else { return .failed("推送 scrcpy-server 失败：\(Self.lastLine(pout))") }
 
         // 2. reverse
-        let (rs, _) = runAdb(["reverse", "localabstract:scrcpy_\(scid)", "tcp:\(Self.port)"])
-        guard rs == 0 else { print("[adb] reverse 失败"); return false }
+        step(.openingTunnel)
+        let (rs, rout) = runAdb(["reverse", "localabstract:scrcpy_\(scid)", "tcp:\(Self.port)"])
+        guard rs == 0 else { return .failed("建立 adb reverse 通道失败：\(Self.lastLine(rout))") }
 
         // 3. 本地监听
         let listenFd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard listenFd >= 0 else { print("[socket] 创建 socket 失败"); return false }
+        guard listenFd >= 0 else { return .failed("创建本地 socket 失败") }
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = Self.port.bigEndian
@@ -130,46 +214,54 @@ final class ConnectionManager: @unchecked Sendable {
             }
         }
         guard bindRet == 0, Darwin.listen(listenFd, 2) == 0 else {
-            print("[socket] bind/listen 失败")
             Darwin.close(listenFd)
-            return false
+            return .failed("本地端口 \(Self.port) 被占用（是否开着另一个 scrcpy？）")
         }
-        print("[socket] 监听 \(Self.port)")
+        lock.lock(); self.listenFd = listenFd; lock.unlock()
+        defer {
+            lock.lock()
+            if self.listenFd == listenFd { self.listenFd = -1; Darwin.close(listenFd) }
+            lock.unlock()
+        }
 
-        // accept 超时：server 启动失败时避免永久阻塞，超时返回 false 触发重连。
+        // accept 超时：server 启动失败时避免永久阻塞。
         var tv = timeval(tv_sec: 10, tv_usec: 0)
         Darwin.setsockopt(listenFd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
-        // 4. 启动 server（非阻塞），stay_awake 保持屏幕常亮
+        // 4. 启动 server（非阻塞），stay_awake 保持屏幕常亮；输出接管道，失败时取 ERROR 行给用户看。
+        step(.launchingServer)
         let spawn = Process()
         spawn.executableURL = URL(fileURLWithPath: Self.adbPath)
         let cfg = Settings.load()
         spawn.arguments = ["-s", serial, "shell",
             "CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server \(Self.scrcpyVersion) scid=\(scid) log_level=info audio=false stay_awake=true video_codec=\(cfg.codec) max_size=\(cfg.maxSize) bit_rate=\(cfg.bitRate) max_fps=\(cfg.maxFps)"]
-        spawn.standardOutput = FileHandle.nullDevice
-        spawn.standardError = FileHandle.nullDevice
+        let outPipe = Pipe()
+        spawn.standardOutput = outPipe
+        spawn.standardError = outPipe
+        let serverLog = ServerLog()
+        outPipe.fileHandleForReading.readabilityHandler = { h in
+            let data = h.availableData
+            if data.isEmpty { h.readabilityHandler = nil; return }
+            serverLog.append(String(decoding: data, as: UTF8.self))
+        }
         do {
             try spawn.run()
         } catch {
-            print("[adb] server 启动失败: \(error)")
-            Darwin.close(listenFd)
-            return false
+            return .failed("启动手机端服务失败：\(error.localizedDescription)")
         }
-        print("[adb] server 已启动")
+        lock.lock(); serverProcess = spawn; lock.unlock()
 
         // 5. accept video + control
+        step(.waitingForVideo)
         let videoFd = Darwin.accept(listenFd, nil, nil)
         guard videoFd >= 0 else {
-            print("[socket] accept video 失败")
-            Darwin.close(listenFd)
-            return false
+            if isStopped() { return .failed("已停止") }
+            return .failed(serverLog.lastError ?? "手机端服务启动超时（10 秒无响应）")
         }
         let controlFd = Darwin.accept(listenFd, nil, nil)
-        Darwin.close(listenFd)
         guard controlFd >= 0 else {
-            print("[socket] accept control 失败")
             Darwin.close(videoFd)
-            return false
+            return .failed(serverLog.lastError ?? "控制通道连接失败")
         }
         print("[socket] accept video=\(videoFd) control=\(controlFd)")
         lock.lock()
@@ -183,37 +275,39 @@ final class ConnectionManager: @unchecked Sendable {
 
         // 5.6 注册 UHID 物理键盘：让 Android 认为存在物理键盘，从而软键盘不弹出，
         // 英文/数字/中文都可直接经键盘输入（中文依赖手机端 IME 的拼音组合）。
-        let uhidCreate = ControlMessage.uhidCreate(
+        send(ControlMessage.uhidCreate(
             id: HidKeymap.keyboardId,
             vendorId: 0,
             productId: 0,
-            reportDesc: HidKeymap.keyboardReportDescriptor)
-        send(uhidCreate)
-        print("[uhid] 已注册键盘设备 id=\(HidKeymap.keyboardId)")
+            reportDesc: HidKeymap.keyboardReportDescriptor))
 
         // 5.7 请求设备当前剪贴板，初始化双向同步。
         send(ControlMessage.getClipboard(copyKey: 0))
 
         // 6. 视频流（阻塞直到断连）
-        videoHandler(videoFd)
-        Darwin.close(videoFd)
+        let gotFrames = videoHandler(videoFd)
         lock.lock()
-        if self.videoFd == videoFd { self.videoFd = -1 }
+        if self.videoFd == videoFd { self.videoFd = -1; Darwin.close(videoFd) }
         lock.unlock()
-        return true
+        if gotFrames { return .streamed }
+        return .failed(serverLog.lastError ?? "画面流意外结束（编码格式不受支持？可在设置里换 H.264）")
     }
 
-    /// 强制断开当前连接（关闭 video/control socket），触发 run 循环自动重连，
+    /// 强制断开当前连接（关闭 video/control socket），run 循环会自动重连，
     /// 使新的编码参数（设置页修改后）在下次连接时生效。
     func disconnect() {
         lock.lock()
+        restartRequested = true
         let vfd = videoFd
         let cfd = controlFd
+        let lfd = listenFd
         videoFd = -1
         controlFd = -1
+        listenFd = -1
         lock.unlock()
         if vfd >= 0 { Darwin.close(vfd) }
         if cfd >= 0 { Darwin.close(cfd) }
+        if lfd >= 0 { Darwin.close(lfd) }
     }
 
     private func isStopped() -> Bool {
@@ -221,12 +315,24 @@ final class ConnectionManager: @unchecked Sendable {
         return stopped
     }
 
-    /// 停止重连循环（切换设备/退出时调用）：置位停止标志并断开当前连接。
+    /// 停止重连循环（关窗口 / 断开 / 退出时调用）：置位停止标志并断开当前连接。
     func stop() {
         lock.lock()
         stopped = true
         lock.unlock()
         disconnect()
+    }
+
+    /// 取出并清除「主动断开」标记：主动断开导致的断流不算失败。
+    private func consumeRestartRequest() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let r = restartRequested
+        restartRequested = false
+        return r
+    }
+
+    private static func lastLine(_ s: String) -> String {
+        s.split(whereSeparator: \.isNewline).last.map(String.init) ?? "未知错误"
     }
 
     // MARK: - 清理
@@ -235,8 +341,11 @@ final class ConnectionManager: @unchecked Sendable {
         lock.lock()
         let fd = controlFd
         controlFd = -1
+        let proc = serverProcess
+        serverProcess = nil
         lock.unlock()
         if fd >= 0 { Darwin.close(fd) }
+        if let proc, proc.isRunning { proc.terminate() }
         _ = runAdb(["reverse", "--remove-all"])
         // 杀 server：app_process 的 argv 是 com.genymobile.scrcpy.Server（"scrcpy-server" 只出现在 sh 包装的 CLASSPATH 里，匹配不到）。
         _ = runAdb(["shell", "pkill", "-f", "com.genymobile.scrcpy.Server"])
@@ -270,7 +379,8 @@ final class ConnectionManager: @unchecked Sendable {
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
-        try? p.run()
+        // run 失败时管道写端无人关闭，readDataToEndOfFile 会永久阻塞，必须提前返回。
+        do { try p.run() } catch { return (-1, "无法启动 adb（\(Self.adbPath)）：\(error.localizedDescription)") }
         p.waitUntilExit()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
@@ -287,23 +397,16 @@ final class ConnectionManager: @unchecked Sendable {
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
-        try? p.run()
+        do { try p.run() } catch { return (-1, "无法启动 adb（\(adbPath)）：\(error.localizedDescription)") }
         p.waitUntilExit()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
     }
 
-    /// 从 `adb devices` 解析出设备列表。
+    /// 从 `adb devices -l` 解析出设备列表（含型号与未授权/离线设备）。
     static func listDevices() -> [Device] {
-        let (_, out) = runAdbRaw(["devices"])
-        var result: [Device] = []
-        for line in out.split(separator: "\n") {
-            let parts = line.split(separator: "\t")
-            if parts.count == 2 {
-                result.append(Device(serial: String(parts[0]), state: String(parts[1])))
-            }
-        }
-        return result
+        let (_, out) = runAdbRaw(["devices", "-l"])
+        return DeviceListParser.parse(out)
     }
 
     /// serial 是否为 WiFi/TCP 地址（形如 `ip:port`）。
@@ -333,16 +436,30 @@ final class ConnectionManager: @unchecked Sendable {
         let target = host.contains(":") ? host : "\(host):\(port)"
         let (cs, cout) = runAdbRaw(["connect", target])
         print("[wifi] connect \(target): \(cout.trimmingCharacters(in: .whitespacesAndNewlines))")
-        guard cs == 0 else { return nil }
+        // adb connect 失败时退出码也是 0，要看输出。
+        guard cs == 0, cout.contains("connected to") else { return nil }
         return target
     }
+}
 
-    /// 若 serial 是 WiFi 且已断开，自动 `adb connect` 重连（供重连循环调用）。
-    private func ensureWifiConnected() {
-        guard Self.isWifiSerial(serial) else { return }
-        let connected = Self.listDevices().contains { $0.serial == serial && $0.state == "device" }
-        guard !connected else { return }
-        print("[wifi] \(serial) 已断开，尝试重连")
-        _ = Self.connectWifi(host: serial)
+/// 收集手机端 server 输出，取最后一条 ERROR/异常行作为失败原因（线程安全）。
+final class ServerLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = ""
+
+    func append(_ text: String) {
+        lock.lock(); defer { lock.unlock() }
+        buffer += text
+        if buffer.count > 16_384 { buffer = String(buffer.suffix(8_192)) }
+    }
+
+    var lastError: String? {
+        lock.lock(); defer { lock.unlock() }
+        let line = buffer.split(whereSeparator: \.isNewline).last {
+            $0.contains("ERROR") || $0.contains("Exception")
+        }
+        guard let line else { return nil }
+        let text = line.replacingOccurrences(of: "[server] ERROR: ", with: "")
+        return "手机端报错：" + text.trimmingCharacters(in: .whitespaces)
     }
 }

@@ -16,10 +16,43 @@ public struct VideoConfig: Equatable {
 }
 
 /// 档位预设：流畅（差 WiFi）/ 平衡（一般 WiFi）/ 清晰（好 WiFi 或 USB）。
-public enum VideoPreset {
+public enum VideoPreset: String, CaseIterable, Sendable, Identifiable {
     case fluent
     case balanced
     case sharp
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .fluent: return "流畅"
+        case .balanced: return "平衡"
+        case .sharp: return "清晰"
+        }
+    }
+
+    /// 给用户看的参数摘要。
+    public var summary: String {
+        switch self {
+        case .fluent: return "720p · 30 帧 · 适合较差的 WiFi"
+        case .balanced: return "1440p · 45 帧 · 适合一般 WiFi"
+        case .sharp: return "1920p · 60 帧 · 适合 USB 或好的 WiFi"
+        }
+    }
+
+    /// 找出与配置分辨率/码率/帧率一致的档位（忽略编码），找不到默认平衡。
+    public static func matching(_ config: VideoConfig) -> VideoPreset {
+        allCases.first {
+            let c = $0.config
+            return c.maxSize == config.maxSize && c.bitRate == config.bitRate && c.maxFps == config.maxFps
+        } ?? .balanced
+    }
+
+    /// 本档位参数 + 指定编码。
+    public func config(codec: String) -> VideoConfig {
+        let c = config
+        return VideoConfig(codec: codec, maxSize: c.maxSize, bitRate: c.bitRate, maxFps: c.maxFps)
+    }
 
     public var config: VideoConfig {
         switch self {

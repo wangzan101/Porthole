@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -53,3 +54,4 @@ final class HidKeymapTests: XCTestCase {
         XCTAssertEqual(HidKeymap.keyboardId, 1)
     }
 }
+#endif

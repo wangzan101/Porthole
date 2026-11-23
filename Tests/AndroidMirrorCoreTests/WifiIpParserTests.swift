@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -23,3 +24,4 @@ final class WifiIpParserTests: XCTestCase {
         XCTAssertNil(WifiIpParser.srcIp(fromIpRouteOutput: ""))
     }
 }
+#endif

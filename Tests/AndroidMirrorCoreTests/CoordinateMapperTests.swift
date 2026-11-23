@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -27,3 +28,4 @@ final class CoordinateMapperTests: XCTestCase {
         XCTAssertEqual(CoordinateMapper.scrollValue(fromDeltaY: -10000, scale: 1.0 / 3.0), -1.0)
     }
 }
+#endif

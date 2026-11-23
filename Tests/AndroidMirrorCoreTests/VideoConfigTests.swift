@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -44,3 +45,4 @@ final class VideoConfigTests: XCTestCase {
         XCTAssertEqual(Settings.load(from: defaults), VideoPreset.balanced.config)
     }
 }
+#endif

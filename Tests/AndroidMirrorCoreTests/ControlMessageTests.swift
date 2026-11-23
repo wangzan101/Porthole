@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -144,3 +145,4 @@ final class ControlMessageTests: XCTestCase {
         XCTAssertEqual(msg, [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     }
 }
+#endif

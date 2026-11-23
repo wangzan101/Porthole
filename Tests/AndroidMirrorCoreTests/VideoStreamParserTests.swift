@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -66,3 +67,4 @@ final class VideoStreamParserTests: XCTestCase {
         XCTAssertNil(VideoStreamParser.parseFrameHeader([0x80]))
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if canImport(XCTest)
 import XCTest
 @testable import AndroidMirrorCore
 
@@ -24,3 +25,4 @@ final class ResourceLocatorTests: XCTestCase {
         XCTAssertEqual(result, "/fallback")
     }
 }
+#endif

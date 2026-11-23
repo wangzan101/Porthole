@@ -6,6 +6,7 @@ final class NavigationBar: NSVisualEffectView {
     var onBack: (() -> Void)?
     var onHome: (() -> Void)?
     var onRecents: (() -> Void)?
+    var onSettings: (() -> Void)?
 
     init() {
         super.init(frame: .zero)
@@ -18,14 +19,17 @@ final class NavigationBar: NSVisualEffectView {
         let back = makeButton("chevron.left", hint: "返回")
         let home = makeButton("house.fill", hint: "主页")
         let recents = makeButton("square.on.square", hint: "多任务")
+        let settings = makeButton("gearshape", hint: "设置")
         back.target = self
         back.action = #selector(backTapped)
         home.target = self
         home.action = #selector(homeTapped)
         recents.target = self
         recents.action = #selector(recentsTapped)
+        settings.target = self
+        settings.action = #selector(settingsTapped)
 
-        let stack = NSStackView(views: [back, home, recents])
+        let stack = NSStackView(views: [back, home, recents, settings])
         stack.orientation = .horizontal
         stack.distribution = .fillEqually
         stack.spacing = 0
@@ -63,4 +67,5 @@ final class NavigationBar: NSVisualEffectView {
     @objc private func backTapped() { onBack?() }
     @objc private func homeTapped() { onHome?() }
     @objc private func recentsTapped() { onRecents?() }
+    @objc private func settingsTapped() { onSettings?() }
 }

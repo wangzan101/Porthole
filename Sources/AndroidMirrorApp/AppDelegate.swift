@@ -4,7 +4,7 @@ import QuartzCore
 import AndroidMirrorCore
 
 /// App 组装：窗口、宽高比锁定、设备检测、串起 连接/解码/渲染/输入。
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @unchecked Sendable {
+final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
     var window: NSWindow!
     var view: MirrorView!
     let decoder = VideoDecoder()
@@ -33,12 +33,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @unche
     var navBarAnimStart: CFTimeInterval = 0
     var navBarAnimFromH: CGFloat = 0
     var navBarAnimToH: CGFloat = 0
-    /// 设置窗口控制器（档位/编码配置）。
-    var settingsWindowController: SettingsWindowController!
+    /// 管理窗口控制器（设备管理 + 编码设置）。
+    var managementWindowController: ManagementWindowController!
     /// 无画面时的占位提示（居中覆盖在视频区上方）。
     var statusLabel: NSTextField!
-    /// 「设备」菜单（动态列出可连接设备）。
-    var deviceMenu: NSMenu!
     /// 是否已解码出画面（仅主线程读写，驱动「已连接」状态显示）。
     var hasFrame = false
     /// 当前目标设备（仅主线程）；nil = 无可用设备。
@@ -58,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @unche
         navBar.onBack = { [weak self] in self?.sendAndroidKey(KeycodeMap.back) }
         navBar.onHome = { [weak self] in self?.sendAndroidKey(KeycodeMap.home) }
         navBar.onRecents = { [weak self] in self?.sendAndroidKey(KeycodeMap.appSwitch) }
+        navBar.onSettings = { [weak self] in self?.openManagement() }
 
         decoder.onFrame = { [weak self] pb in
             guard let self else { return }
@@ -160,10 +159,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @unche
             return event
         }
 
-        // 设置页：保存后触发重连，使新编码参数生效。
-        settingsWindowController = SettingsWindowController()
-        settingsWindowController.onSave = { [weak self] _ in
+        // 管理窗口：设备管理 + 编码设置，底部 ⚙️ 淡入淡出弹出。
+        managementWindowController = ManagementWindowController()
+        managementWindowController.onSelectDevice = { [weak self] serial in
+            self?.setPreferredSerial(serial)
+        }
+        managementWindowController.onAutoSelect = { [weak self] in
+            self?.setPreferredSerial(nil)
+        }
+        managementWindowController.onManualIp = { [weak self] in
+            self?.promptManualIp()
+        }
+        managementWindowController.onSaveConfig = { [weak self] _ in
             self?.connection.disconnect()
+        }
+        managementWindowController.currentTarget = { [weak self] in
+            self?.lastTarget
         }
         buildMenu()
 
@@ -337,30 +348,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @unche
 
         appMenu.addItem(.separator())
 
-        let settings = NSMenuItem(title: "设置…", action: #selector(showSettings), keyEquivalent: ",")
-        settings.target = self
-        appMenu.addItem(settings)
-
-        appMenu.addItem(.separator())
-
         appMenu.addItem(NSMenuItem(title: "隐藏 \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         appMenu.addItem(NSMenuItem(title: "退出 \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
-
-        // 设备菜单：动态列出可连接设备，支持切换。
-        let deviceMenuItem = NSMenuItem(title: "设备", action: nil, keyEquivalent: "")
-        deviceMenu = NSMenu(title: "设备")
-        deviceMenu.delegate = self
-        deviceMenuItem.submenu = deviceMenu
-        mainMenu.addItem(deviceMenuItem)
 
         NSApp.mainMenu = mainMenu
     }
 
-    /// 打开设置窗口（⌘,）。
-    @objc @MainActor func showSettings() {
-        settingsWindowController.showWindow(nil)
-        settingsWindowController.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+    /// 打开管理窗口（底部 ⚙️ 触发，淡入淡出）。
+    @MainActor func openManagement() {
+        managementWindowController.present()
     }
 
     /// 打开标准 About 面板。
@@ -373,6 +369,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @unche
     func videoLoop(fd: Int32) {
         // 新连接开始：清空上一个流的解码状态，避免残留旧 session/format 误解码。
         decoder.reset()
+        // 重置已应用的视频尺寸，让不同设备/新连接的首帧重新适配窗口宽高比。
+        Task { @MainActor [weak self] in
+            self?.appliedWidth = 0
+            self?.appliedHeight = 0
+        }
         var nameBuf = [UInt8](repeating: 0, count: 64)
         guard ConnectionManager.readAll(fd, &nameBuf, 64) else { print("[video] 读设备名失败"); return }
         let name = String(bytes: nameBuf.prefix { $0 != 0 }, encoding: .utf8) ?? "?"
@@ -459,57 +460,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @unche
         connection.disconnect()
     }
 
-    /// NSMenuDelegate：设备菜单打开前重建（AppKit 主线程回调）。
-    @MainActor func menuNeedsUpdate(_ menu: NSMenu) {
-        rebuildDeviceMenu(menu)
-    }
-
-    /// 重建「设备」菜单：在线设备 + 自动/手动选项，当前目标打勾。
-    @MainActor
-    func rebuildDeviceMenu(_ menu: NSMenu) {
-        menu.removeAllItems()
-
-        let online = ConnectionManager.listDevices().filter { $0.isOnline }
-        if online.isEmpty {
-            let none = NSMenuItem(title: "未检测到设备", action: nil, keyEquivalent: "")
-            none.isEnabled = false
-            menu.addItem(none)
-        } else {
-            for d in online {
-                let label = d.isUsb ? "USB" : "WiFi"
-                let item = NSMenuItem(title: "\(d.serial)（\(label)）", action: #selector(selectDevice(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = d.serial
-                if d.serial == lastTarget { item.state = .on }
-                menu.addItem(item)
-            }
-        }
-
-        menu.addItem(.separator())
-
-        let auto = NSMenuItem(title: "自动选择（USB 优先）", action: #selector(clearPreferredDevice), keyEquivalent: "")
-        auto.target = self
-        if currentPreferredSerial() == nil { auto.state = .on }
-        menu.addItem(auto)
-
-        let manual = NSMenuItem(title: "手动输入 IP…", action: #selector(promptManualIp), keyEquivalent: "")
-        manual.target = self
-        menu.addItem(manual)
-    }
-
-    /// 菜单选中某台设备 → 设为手动指定并重连。
-    @objc @MainActor func selectDevice(_ sender: NSMenuItem) {
-        guard let serial = sender.representedObject as? String else { return }
-        setPreferredSerial(serial)
-    }
-
-    /// 恢复自动选择（USB 优先）。
-    @objc @MainActor func clearPreferredDevice() {
-        setPreferredSerial(nil)
-    }
-
     /// 手动输入 IP:端口 连接（`adb connect` 后设为指定设备并重连）。
-    @objc @MainActor func promptManualIp() {
+    @MainActor func promptManualIp() {
         let alert = NSAlert()
         alert.messageText = "连接设备"
         alert.informativeText = "输入手机 IP:端口（如 192.168.33.232:5555）"

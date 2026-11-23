@@ -37,8 +37,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
     var managementWindowController: ManagementWindowController!
     /// 无画面时的占位提示（居中覆盖在视频区上方）。
     var statusLabel: NSTextField!
-    /// 是否已解码出画面（仅主线程读写，驱动「已连接」状态显示）。
-    var hasFrame = false
+    /// 已连接的设备名（手机型号，主线程）；nil = 未连接。
+    var deviceName: String?
     /// 当前目标设备（仅主线程）；nil = 无可用设备。
     var lastTarget: String?
     /// 用户手动指定的设备（跨线程读写，用 deviceLock 保护）；nil = 自动选择（USB 优先）。
@@ -67,11 +67,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
                 let h = CVPixelBufferGetHeight(pb)
                 let fmt = CVPixelBufferGetPixelFormatType(pb)
                 print("[frame] 第一帧: \(w)x\(h) format=0x\(String(format: "%08x", fmt))")
-                // 首帧到达：状态切「已连接」，隐藏占位提示。
-                Task { @MainActor [weak self] in
-                    self?.hasFrame = true
-                    self?.refreshStatusUI()
-                }
             }
             // 尺寸变化（首帧或旋转）时重设窗口宽高比，避免画面拉伸（Review Focus 2）。
             let vw = self.decoder.videoWidth
@@ -374,10 +369,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
             self?.appliedWidth = 0
             self?.appliedHeight = 0
         }
+        // 流结束（含各种失败 return）时清空设备名，标题回 app 名。
+        defer {
+            Task { @MainActor [weak self] in
+                self?.deviceName = nil
+                self?.refreshStatusUI()
+            }
+        }
         var nameBuf = [UInt8](repeating: 0, count: 64)
         guard ConnectionManager.readAll(fd, &nameBuf, 64) else { print("[video] 读设备名失败"); return }
         let name = String(bytes: nameBuf.prefix { $0 != 0 }, encoding: .utf8) ?? "?"
         print("[video] 设备名: \(name)")
+        // 标题显示手机型号。
+        Task { @MainActor [weak self] in
+            self?.deviceName = name
+            self?.refreshStatusUI()
+        }
 
         guard let codec = ConnectionManager.readU32(fd) else { print("[video] 读 codec 失败"); return }
         decoder.codec = (codec == 0x68323635) ? .h265 : .h264
@@ -399,11 +406,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
             if frameCount % 300 == 0 { print("[video] 已解码 \(frameCount) 帧") }
         }
         print("[video] 流结束, 共 \(frameCount) 帧")
-        // 流断开：回主线程把状态切回「连接中」，恢复占位提示。
-        Task { @MainActor [weak self] in
-            self?.hasFrame = false
-            self?.refreshStatusUI()
-        }
     }
 
     // MARK: - 设备选择与连接状态
@@ -433,22 +435,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, @unchecked Sendable {
         refreshStatusUI()
     }
 
-    /// 按「目标设备 + 是否有画面」刷新窗口标题与占位提示。
+    /// 按「设备名 + 是否有目标设备」刷新窗口标题与占位提示。
     @MainActor
     func refreshStatusUI() {
-        if let t = lastTarget {
-            if hasFrame {
-                window.title = "Android Mirror — \(t)"
-                statusLabel.isHidden = true
-            } else {
-                window.title = "Android Mirror — 连接中…"
-                statusLabel.stringValue = "正在连接 \(t)…"
-                statusLabel.isHidden = false
-            }
-        } else {
-            window.title = "Android Mirror — 未连接"
+        // 标题：有设备名显示手机型号，否则显示 app 名（不出现「连接中/未连接」）。
+        window.title = deviceName ?? "Android Mirror"
+        // 视频画面文字：仅在「未检测到设备」时提示，连接中不显示。
+        if lastTarget == nil {
             statusLabel.stringValue = "未检测到设备\n请插入安卓手机并开启 USB 调试"
             statusLabel.isHidden = false
+        } else {
+            statusLabel.isHidden = true
         }
     }
 

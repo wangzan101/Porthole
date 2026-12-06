@@ -1,7 +1,7 @@
 import Metal
 import MetalKit
 import CoreVideo
-import AndroidMirrorCore
+import PortholeCore
 
 /// NV12（video-range）Metal 渲染：Y(r8Unorm) + UV(rg8Unorm) 两平面，BT.601 YUV→RGB。
 /// 四边各裁掉 `CoordinateMapper.edgeInset` 像素，去掉 server 缩放取整留下的黑边。

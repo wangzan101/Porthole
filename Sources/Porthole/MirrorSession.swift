@@ -1,7 +1,7 @@
 import AppKit
 import CoreVideo
 import Darwin
-import AndroidMirrorCore
+import PortholeCore
 
 /// 一台设备的镜像会话：连接（后台重连循环）+ 解码 + 输入转发 + 窗口。
 /// 生命周期 = 镜像窗口的生命周期：关窗口即断开。

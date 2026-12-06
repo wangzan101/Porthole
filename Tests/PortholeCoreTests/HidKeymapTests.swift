@@ -1,5 +1,5 @@
 import Testing
-@testable import AndroidMirrorCore
+@testable import PortholeCore
 
 @Suite struct HidKeymapTests {
     @Test func letters() {

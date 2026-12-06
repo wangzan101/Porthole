@@ -1,5 +1,5 @@
 import AppKit
-import AndroidMirrorCore
+import PortholeCore
 
 /// 菜单栏图标：随时看到哪些设备在线 / 在镜像，一键连接、显示、全部断开。
 /// 菜单每次打开时按 HubModel 现状重建。
@@ -15,7 +15,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.model = model
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
-        statusItem.button?.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: "Android Mirror")
+        statusItem.button?.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: "Porthole")
         statusItem.button?.image?.isTemplate = true
         let menu = NSMenu()
         menu.delegate = self
@@ -35,7 +35,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private func updateIcon() {
         let mirroring = !model.sessionStates.isEmpty
         let name = mirroring ? "iphone.radiowaves.left.and.right" : "iphone"
-        statusItem.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Android Mirror")
+        statusItem.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Porthole")
         statusItem.button?.image?.isTemplate = true
     }
 
@@ -58,7 +58,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         disconnectAll.isEnabled = !model.sessionStates.isEmpty
         menu.addItem(disconnectAll)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "退出 Android Mirror", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "退出 Porthole", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
     }
 
     private func deviceItem(_ device: Device) -> NSMenuItem {

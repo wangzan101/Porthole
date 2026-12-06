@@ -3,7 +3,7 @@ import VideoToolbox
 import CoreMedia
 import CoreVideo
 import Darwin
-import AndroidMirrorCore
+import PortholeCore
 
 /// 视频编码类型。
 enum VideoCodec {

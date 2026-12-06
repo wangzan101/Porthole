@@ -3,17 +3,17 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>Android Mirror</string>
+    <string>Porthole</string>
     <key>CFBundleDisplayName</key>
-    <string>Android Mirror</string>
+    <string>Porthole</string>
     <key>CFBundleIdentifier</key>
-    <string>io.github.wangzan101.androidmirror</string>
+    <string>io.github.wangzan101.porthole</string>
     <key>CFBundleVersion</key>
     <string>1</string>
     <key>CFBundleShortVersionString</key>
     <string>0.1.0</string>
     <key>CFBundleExecutable</key>
-    <string>AndroidMirrorApp</string>
+    <string>Porthole</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleIconFile</key>

@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import AndroidMirrorCore
+import PortholeCore
 
 /// 控制台窗口（启动即显示，关闭只是隐藏）：所有手机一行一台，正在镜像的手机可直接发导航键、重连、
 /// 单独改清晰度 / 编码；底部是无线连接和通用设置（默认画质、自动镜像）。

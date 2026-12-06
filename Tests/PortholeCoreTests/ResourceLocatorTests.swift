@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import AndroidMirrorCore
+@testable import PortholeCore
 
 @Suite struct ResourceLocatorTests {
     @Test func picksFirstExisting() {

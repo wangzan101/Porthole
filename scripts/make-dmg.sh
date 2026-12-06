@@ -3,8 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP="dist/AndroidMirror.app"
-DMG="dist/AndroidMirror.dmg"
+APP="dist/Porthole.app"
+DMG="dist/Porthole.dmg"
 
 if [ ! -d "$APP" ]; then
   echo "先运行 bash scripts/package.sh 生成 $APP"
@@ -15,7 +15,7 @@ STAGE=$(mktemp -d)
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
 
-hdiutil create -volname "Android Mirror" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+hdiutil create -volname "Porthole" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 rm -rf "$STAGE"
 
 echo "✅ 生成: $DMG"

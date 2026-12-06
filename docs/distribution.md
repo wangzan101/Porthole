@@ -22,13 +22,13 @@ file Resources/adb   # 确认是 universal binary
 
 ```bash
 bash scripts/package.sh
-# 产物：dist/AndroidMirror.app
-open dist/AndroidMirror.app   # 双击/启动验证
+# 产物：dist/Porthole.app
+open dist/Porthole.app   # 双击/启动验证
 ```
 
 脚本做的事：
 1. `swift build -c release`；
-2. 组装 `dist/AndroidMirror.app/Contents/{MacOS,Resources}`；
+2. 组装 `dist/Porthole.app/Contents/{MacOS,Resources}`；
 3. 从仓库 `Resources/` 拷入 `adb`、`scrcpy-server.jar`、`LICENSE`、`AppIcon.icns`（图标不存在时先跑 `make-icon.sh` 生成纯色占位）；
 4. 拷入 `Info.plist`（取自 `Resources/Info.plist.template`，版本号在里面改）；
 5. 给 `adb` 加执行位。
@@ -57,18 +57,18 @@ DEV_ID_IDENTITY="Developer ID Application: 你的名字 (TEAMID)" bash scripts/s
 
 ```bash
 bash scripts/make-dmg.sh
-# 产物：dist/AndroidMirror.dmg（含 /Applications 软链，拖拽安装）
-shasum -a 256 dist/AndroidMirror.dmg
+# 产物：dist/Porthole.dmg（含 /Applications 软链，拖拽安装）
+shasum -a 256 dist/Porthole.dmg
 ```
 
 ## 4. 上 GitHub Release + Homebrew cask
 
-1. 在 GitHub 建 Release（tag `v0.1.0`），上传 `dist/AndroidMirror.dmg`。
-2. 把 `shasum` 结果和你的 GitHub 用户名填进 `packaging/Homebrew/android-mirror.rb` 的占位。
+1. 在 GitHub 建 Release（tag `v0.1.0`），上传 `dist/Porthole.dmg`。
+2. 把 `shasum` 结果和你的 GitHub 用户名填进 `packaging/Homebrew/porthole.rb` 的占位。
 3. 把该文件提交到 `homebrew/homebrew-cask`（或自建 tap），用户即可：
 
 ```bash
-brew install --cask android-mirror
+brew install --cask porthole
 ```
 
 ## 5. 常见坑

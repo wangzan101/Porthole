@@ -1,5 +1,5 @@
 import Testing
-@testable import AndroidMirrorCore
+@testable import PortholeCore
 
 @Suite struct KeycodeMapTests {
     @Test func navigationConstants() {

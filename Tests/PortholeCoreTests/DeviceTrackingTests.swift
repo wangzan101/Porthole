@@ -1,5 +1,5 @@
 import Testing
-@testable import AndroidMirrorCore
+@testable import PortholeCore
 
 @Suite struct TrackDevicesBufferTests {
     private func frame(_ s: String) -> [UInt8] {

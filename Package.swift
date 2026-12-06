@@ -2,19 +2,19 @@
 import PackageDescription
 
 let package = Package(
-    name: "AndroidMirror",
+    name: "Porthole",
     platforms: [
         .macOS(.v15)
     ],
     targets: [
-        .target(name: "AndroidMirrorCore"),
+        .target(name: "PortholeCore"),
         .executableTarget(
-            name: "AndroidMirrorApp",
-            dependencies: ["AndroidMirrorCore"]
+            name: "Porthole",
+            dependencies: ["PortholeCore"]
         ),
         .testTarget(
-            name: "AndroidMirrorCoreTests",
-            dependencies: ["AndroidMirrorCore"]
+            name: "PortholeCoreTests",
+            dependencies: ["PortholeCore"]
         ),
     ]
 )

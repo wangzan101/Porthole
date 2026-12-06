@@ -1,5 +1,5 @@
 import AppKit
-import AndroidMirrorCore
+import PortholeCore
 
 /// 镜像窗口上的连接状态浮层：连接中 / 重连中 / 等待设备 / 失败（重试）。
 /// 画面正常时隐藏；显示时铺满视频区并吞掉鼠标事件，避免误触发送到手机。

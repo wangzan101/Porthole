@@ -1,5 +1,5 @@
 import Foundation
-import AndroidMirrorCore
+import PortholeCore
 
 /// 用 `adb track-devices -l` 推送式监视设备插拔 / 授权变化（替代每 2 秒轮询 `adb devices`）。
 /// adb server 重启或进程退出时 1 秒后自动重开。onChange 在后台线程触发，每次给完整列表。

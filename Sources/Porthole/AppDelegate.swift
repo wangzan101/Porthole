@@ -1,12 +1,12 @@
 import AppKit
-import AndroidMirrorCore
+import PortholeCore
 
 /// App 组装：控制台窗口、菜单栏图标、菜单，以及各设备镜像会话的创建与销毁。
 /// 每台设备一个 MirrorSession（各自窗口、各自端口），可同时镜像多台。
 /// 菜单命令与 Mac → 手机剪贴板发给「最近获得焦点」的那台。
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
-    private let appName = "Android Mirror"
+    private let appName = "Porthole"
     private let hubModel = HubModel()
     private var consoleWindowController: ConsoleWindowController!
     private var statusItemController: StatusItemController!

@@ -1,5 +1,5 @@
 import Testing
-@testable import AndroidMirrorCore
+@testable import PortholeCore
 
 @Suite struct VideoStreamParserTests {
     @Test func parseSessionPacket() {

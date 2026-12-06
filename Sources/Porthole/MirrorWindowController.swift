@@ -1,5 +1,5 @@
 import AppKit
-import AndroidMirrorCore
+import PortholeCore
 
 /// 一台设备的镜像窗口：Metal 画面 + 底部导航条 + 连接状态浮层。
 /// 只管界面（宽高比、常驻导航条、浮层），连接与输入逻辑在 MirrorSession。

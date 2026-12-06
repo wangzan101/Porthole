@@ -1,6 +1,6 @@
 import Foundation
 import Darwin
-import AndroidMirrorCore
+import PortholeCore
 
 /// adb + socket 连接管理，负责 push/reverse/spawn/accept 与断线重连。
 final class ConnectionManager: @unchecked Sendable {

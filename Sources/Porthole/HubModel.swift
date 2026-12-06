@@ -1,6 +1,6 @@
 import Foundation
 import Observation
-import AndroidMirrorCore
+import PortholeCore
 
 /// 设备数据中心：设备列表（track-devices 推送）、每台设备的镜像状态、编码设置、无线连接操作。
 /// 控制台窗口和菜单栏图标共用这一个模型。

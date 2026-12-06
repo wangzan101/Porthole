@@ -1,5 +1,5 @@
 #!/bin/bash
-# 打包 macOS .app：swift build -c release → 组装 AndroidMirror.app（可执行 + 资源 + Info.plist + 图标）。
+# 打包 macOS .app：swift build -c release → 组装 Porthole.app（可执行 + 资源 + Info.plist + 图标）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -7,12 +7,12 @@ cd "$(dirname "$0")/.."
 swift build -c release
 
 # 2. 组装 .app 目录结构
-APP="dist/AndroidMirror.app"
+APP="dist/Porthole.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # 3. 可执行
-cp .build/release/AndroidMirrorApp "$APP/Contents/MacOS/"
+cp .build/release/Porthole "$APP/Contents/MacOS/"
 
 # 4. 资源（依赖内嵌）
 cp Resources/adb "$APP/Contents/Resources/adb"

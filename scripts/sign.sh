@@ -6,8 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP="dist/AndroidMirror.app"
-ZIP="dist/AndroidMirror.zip"
+APP="dist/Porthole.app"
+ZIP="dist/Porthole.zip"
 
 IDENTITY="${DEV_ID_IDENTITY:-Developer ID Application: YOUR NAME (XXXXXXXXXX)}"
 PROFILE="${NOTARY_PROFILE:-notarytool-profile}"

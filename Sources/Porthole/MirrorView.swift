@@ -1,6 +1,6 @@
 import AppKit
 import MetalKit
-import AndroidMirrorCore
+import PortholeCore
 
 /// 触控 action 常量（scrcpy 控制协议）。
 let AMOTION_DOWN: UInt8 = 0

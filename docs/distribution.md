@@ -5,8 +5,18 @@
 ## 0. 前置
 
 - macOS 15+，Xcode 命令行工具已装（`xcode-select --install`）。
-- `adb`（`/opt/homebrew/bin/adb`，来自 `platform-tools`）与 scrcpy-server 已就位 —— 打包脚本会从 Homebrew 拷贝进 bundle。
-- 若已编译过，直接 `bash scripts/package.sh` 即可。
+- **手动放好两个内嵌依赖**：它们不进 git，`package.sh` 只会从仓库的 `Resources/` 拷贝，缺了就直接报错。
+
+| 文件 | 来源 | 要求 |
+|---|---|---|
+| `Resources/adb` | Android SDK platform-tools（`~/Library/Android/sdk/platform-tools/adb`），或 `brew install --cask android-platform-tools` | 通用二进制（arm64 + x86_64），只依赖系统库，可以直接内嵌 |
+| `Resources/scrcpy-server.jar` | scrcpy GitHub Release 的 `scrcpy-server-v5.0.1`（下载后改名），或 `brew install scrcpy` 后的 `share/scrcpy/scrcpy-server` | **必须是 5.0.1**，跟代码里的 `ConnectionManager.scrcpyVersion` 一致，否则手机端 server 拒绝启动 |
+
+```bash
+# 例：从 Android SDK 拷 adb（cp 会跟随软链）
+cp ~/Library/Android/sdk/platform-tools/adb Resources/adb
+file Resources/adb   # 确认是 universal binary
+```
 
 ## 1. 打包 .app
 
@@ -16,9 +26,14 @@ bash scripts/package.sh
 open dist/AndroidMirror.app   # 双击/启动验证
 ```
 
-脚本做的事：`swift build -c release` → 组装 `dist/AndroidMirror.app/Contents/{MacOS,Resources}` → 拷入内嵌依赖（`adb`、`scrcpy-server.jar`、`LICENSE`、`AppIcon.icns`）→ 生成 `Info.plist` → 给 `adb` 加执行位。
+脚本做的事：
+1. `swift build -c release`；
+2. 组装 `dist/AndroidMirror.app/Contents/{MacOS,Resources}`；
+3. 从仓库 `Resources/` 拷入 `adb`、`scrcpy-server.jar`、`LICENSE`、`AppIcon.icns`（图标不存在时先跑 `make-icon.sh` 生成纯色占位）；
+4. 拷入 `Info.plist`（取自 `Resources/Info.plist.template`，版本号在里面改）；
+5. 给 `adb` 加执行位。
 
-> 依赖定位：运行时优先 `Bundle.main` 内资源，开发态（`swift run`）fallback 到 `/opt/homebrew` 路径。`adb` 是通用单文件二进制（仅依赖系统库），可安全内嵌；`Resources/adb`、`Resources/scrcpy-server.jar` 已在 `.gitignore`（不进 git，由脚本从 Homebrew 拷贝）。
+> 运行时依赖定位：先找 `.app` 内的 `Resources/`；开发态（`swift run`）找仓库的 `Resources/`；再找不到就依次尝试 `/opt/homebrew/bin/adb`、`/usr/local/bin/adb`、`~/Library/Android/sdk/platform-tools/adb`（scrcpy-server 则回退到 Homebrew scrcpy 5.0.1 的 Cellar 路径）。
 
 ## 2. 签名 + 公证（需要 Apple Developer ID）
 

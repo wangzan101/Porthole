@@ -37,64 +37,6 @@ import Testing
         #expect(msg[5] == 187)
     }
 
-    // MARK: - INJECT_TEXT
-
-    @Test func textAscii() {
-        let msg = ControlMessage.text("hi")
-        #expect(msg[0] == 1) // type = INJECT_TEXT
-        #expect(Binary.readU32be(msg, 1) == 2)
-        #expect(msg[5] == 0x68) // 'h'
-        #expect(msg[6] == 0x69) // 'i'
-        #expect(msg.count == 1 + 4 + 2)
-    }
-
-    @Test func textUTF8Length() {
-        let msg = ControlMessage.text("你好")
-        #expect(msg.count == 1 + 4 + 6) // 两个中文字符各 3 字节
-        #expect(Binary.readU32be(msg, 1) == 6)
-        #expect(msg[5] == 0xE4)
-        #expect(msg[6] == 0xBD)
-        #expect(msg[7] == 0xA0) // '你'
-        #expect(msg[8] == 0xE5)
-        #expect(msg[9] == 0xA5)
-        #expect(msg[10] == 0xBD) // '好'
-    }
-
-    @Test func textEmpty() {
-        let msg = ControlMessage.text("")
-        #expect(msg.count == 1 + 4)
-        #expect(Binary.readU32be(msg, 1) == 0)
-    }
-
-    // MARK: - 分片（单条 ≤300 字节 UTF-8，不切断多字节字符）
-
-    @Test func splitTextUnderLimit() {
-        let s = String(repeating: "a", count: 300)
-        #expect(ControlMessage.splitText(s) == [s])
-    }
-
-    @Test func splitTextEmpty() {
-        #expect(ControlMessage.splitText("") == [])
-    }
-
-    @Test func splitTextOverLimit() {
-        let s = String(repeating: "a", count: 301)
-        let parts = ControlMessage.splitText(s)
-        #expect(parts.count == 2)
-        #expect(parts[0].utf8.count == 300)
-        #expect(parts[1].utf8.count == 1)
-    }
-
-    @Test func splitTextDoesNotCutMultibyteChar() {
-        // 100 个「你」= 300 字节，再追加一个 'a' 应落入下一分片，而不是切断某个字符。
-        let s = String(repeating: "你", count: 100) + "a"
-        let parts = ControlMessage.splitText(s)
-        #expect(parts.count == 2)
-        #expect(parts[0] == String(repeating: "你", count: 100))
-        #expect(parts[0].utf8.count == 300)
-        #expect(parts[1] == "a")
-    }
-
     // MARK: - UHID
 
     @Test func uhidCreate() {

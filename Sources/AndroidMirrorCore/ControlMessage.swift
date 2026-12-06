@@ -33,14 +33,6 @@ public enum ControlMessage {
         return buf
     }
 
-    /// 唤醒屏（type=4，2 字节）：`[type][action]`。
-    public static func screenWake(action: UInt8) -> [UInt8] {
-        [4, action]
-    }
-
-    /// 单条 INJECT_TEXT 消息的 UTF-8 字节上限（scrcpy `SC_CONTROL_MSG_INJECT_TEXT_MAX_LENGTH`）。
-    public static let injectTextMaxBytes = 300
-
     /// 注入按键（type=0，14 字节）：`[type][action u8][keycode u32be][repeat u32be][metastate u32be]`。
     /// - Parameters:
     ///   - action: 0=DOWN，1=UP。
@@ -55,39 +47,6 @@ public enum ControlMessage {
         Binary.writeU32be(&buf, 6, repeatCount)
         Binary.writeU32be(&buf, 10, metastate)
         return buf
-    }
-
-    /// 注入文本（type=1）：`[type][长度 u32be][UTF-8 文本]`。
-    /// 单条上限 300 字节 UTF-8；更长请先用 `splitText` 分片再逐条发送。
-    public static func text(_ s: String) -> [UInt8] {
-        let bytes = Array(s.utf8)
-        var buf = [UInt8](repeating: 0, count: 1 + 4 + bytes.count)
-        buf[0] = 1
-        Binary.writeU32be(&buf, 1, UInt32(bytes.count))
-        buf.replaceSubrange(5..<buf.count, with: bytes)
-        return buf
-    }
-
-    /// 按 UTF-8 字节数把文本切成 ≤`maxBytes` 的片段，不切断多字节字符（按 `Character` 边界）。
-    /// 供超长文本注入时逐条发送 `text`。
-    public static func splitText(_ s: String, maxBytes: Int = injectTextMaxBytes) -> [String] {
-        guard !s.isEmpty else { return [] }
-        var parts: [String] = []
-        var start = s.startIndex
-        while start < s.endIndex {
-            var end = start
-            var bytes = 0
-            while end < s.endIndex {
-                let chBytes = String(s[end]).utf8.count
-                if bytes + chBytes > maxBytes { break }
-                bytes += chBytes
-                end = s.index(after: end)
-            }
-            if end == start { end = s.index(after: start) } // 保险：单个超长字符也强制前进
-            parts.append(String(s[start..<end]))
-            start = end
-        }
-        return parts
     }
 
     /// 创建 UHID 键盘设备（type=12）：`[type][id u16][vendor u16][product u16][name len 1B][report_desc_size u16][report_desc]`。

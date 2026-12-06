@@ -5,7 +5,7 @@ import AndroidMirrorCore
 /// 菜单每次打开时按 HubModel 现状重建。
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate {
-    var onShowDeviceList: (() -> Void)?
+    var onShowConsole: (() -> Void)?
     var onDisconnectAll: (() -> Void)?
 
     private let model: HubModel
@@ -53,7 +53,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             }
         }
         menu.addItem(.separator())
-        menu.addItem(action("设备列表…", #selector(showDeviceList)))
+        menu.addItem(action("控制台…", #selector(showConsole)))
         let disconnectAll = action("全部断开", #selector(disconnectAll))
         disconnectAll.isEnabled = !model.sessionStates.isEmpty
         menu.addItem(disconnectAll)
@@ -99,6 +99,6 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
     }
 
-    @objc private func showDeviceList() { onShowDeviceList?() }
+    @objc private func showConsole() { onShowConsole?() }
     @objc private func disconnectAll() { onDisconnectAll?() }
 }

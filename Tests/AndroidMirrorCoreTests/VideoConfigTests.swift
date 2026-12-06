@@ -44,4 +44,53 @@ import Testing
 
         #expect(Settings.load(from: defaults) == VideoPreset.balanced.config)
     }
+
+    // MARK: - 按手机
+
+    private func freshDefaults() -> (UserDefaults, String) {
+        let suite = "test_video_config_device_\(UUID().uuidString)"
+        return (UserDefaults(suiteName: suite)!, suite)
+    }
+
+    @Test func deviceFallsBackToDefault() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(Settings.load(device: "ABC", from: defaults) == VideoPreset.balanced.config)
+        let def = VideoPreset.sharp.config(codec: "h264")
+        Settings.save(def, to: defaults)
+        #expect(Settings.load(device: "ABC", from: defaults) == def)
+    }
+
+    @Test func deviceOverrideRoundTrip() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let own = VideoPreset.fluent.config(codec: "h264")
+        Settings.save(own, device: "ABC", to: defaults)
+        #expect(Settings.load(device: "ABC", from: defaults) == own)
+        #expect(Settings.loadDeviceOverrides(from: defaults) == ["ABC": own])
+    }
+
+    @Test func deviceOverrideIgnoresDefaultChange() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let own = VideoPreset.fluent.config
+        Settings.save(own, device: "ABC", to: defaults)
+        Settings.save(VideoPreset.sharp.config, to: defaults)
+        #expect(Settings.load(device: "ABC", from: defaults) == own)
+        #expect(Settings.load(device: "XYZ", from: defaults) == VideoPreset.sharp.config)
+    }
+
+    @Test func devicesAreIndependent() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        Settings.save(VideoPreset.fluent.config, device: "A", to: defaults)
+        Settings.save(VideoPreset.sharp.config(codec: "h264"), device: "B", to: defaults)
+        Settings.save(VideoPreset.balanced.config, device: "A", to: defaults)
+        #expect(Settings.load(device: "A", from: defaults) == VideoPreset.balanced.config)
+        #expect(Settings.load(device: "B", from: defaults) == VideoPreset.sharp.config(codec: "h264"))
+    }
 }

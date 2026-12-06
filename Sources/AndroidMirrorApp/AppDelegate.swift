@@ -1,15 +1,14 @@
 import AppKit
 import AndroidMirrorCore
 
-/// App 组装：设备列表窗口、设置窗口、菜单栏图标、菜单，以及各设备镜像会话的创建与销毁。
+/// App 组装：控制台窗口、菜单栏图标、菜单，以及各设备镜像会话的创建与销毁。
 /// 每台设备一个 MirrorSession（各自窗口、各自端口），可同时镜像多台。
 /// 菜单命令与 Mac → 手机剪贴板发给「最近获得焦点」的那台。
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let appName = "Android Mirror"
     private let hubModel = HubModel()
-    private var homeWindowController: HomeWindowController!
-    private var settingsWindowController: SettingsWindowController?
+    private var consoleWindowController: ConsoleWindowController!
     private var statusItemController: StatusItemController!
     private var clipboardMonitor: ClipboardMonitor!
     /// serial → 会话。
@@ -27,11 +26,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         hubModel.onConnect = { [weak self] device in self?.connect(device) }
         hubModel.onDisconnect = { [weak self] serial in self?.sessions[serial]?.close() }
         hubModel.onShowMirror = { [weak self] serial in self?.sessions[serial]?.showWindow() }
-        hubModel.onOpenSettings = { [weak self] in self?.showSettings() }
+        hubModel.onReconnect = { [weak self] serial in self?.sessions[serial]?.reconnect() }
+        hubModel.onNavKey = { [weak self] serial, keycode in self?.sessions[serial]?.sendAndroidKey(keycode) }
+        hubModel.onVideoConfigChanged = { [weak self] key in self?.applyVideoConfigChange(key) }
         hubModel.onUsbAttached = { [weak self] devices in self?.autoMirror(devices) }
-        homeWindowController = HomeWindowController(model: hubModel)
+        consoleWindowController = ConsoleWindowController(model: hubModel)
         statusItemController = StatusItemController(model: hubModel)
-        statusItemController.onShowDeviceList = { [weak self] in self?.showDeviceList() }
+        statusItemController.onShowConsole = { [weak self] in self?.showConsole() }
         statusItemController.onDisconnectAll = { [weak self] in self?.disconnectAll() }
 
         // 剪贴板双向同步：Mac 复制 → 焦点会话；任一手机复制 → Mac。
@@ -41,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         buildMenu()
         hubModel.start()
-        homeWindowController.showHome()
+        consoleWindowController.showConsole()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -49,10 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         for s in sessions.values { s.terminate() }
     }
 
-    /// 点 Dock 图标：有会话回到镜像窗口，否则打开设备列表。
+    /// 点 Dock 图标：有会话回到镜像窗口，否则打开控制台。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag {
-            if let s = focusedSession ?? sessions.values.first { s.showWindow() } else { homeWindowController.showHome() }
+            if let s = focusedSession ?? sessions.values.first { s.showWindow() } else { consoleWindowController.showConsole() }
         }
         return true
     }
@@ -72,11 +73,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.sessions[serial] = nil
             self.hubModel.sessionStates[serial] = nil
             if self.focusedSerial == serial { self.focusedSerial = nil }
-            if self.sessions.isEmpty { self.homeWindowController.showHome() }
+            if self.sessions.isEmpty { self.consoleWindowController.showConsole() }
         }
         session.onFocus = { [weak self] in self?.focusedSerial = serial }
         session.onDeviceClipboard = { [weak self] text in self?.clipboardMonitor.setFromDevice(text) }
-        session.onOpenSettings = { [weak self] in self?.showSettings() }
+        session.onOpenSettings = { [weak self] in self?.consoleWindowController.showConsole(focusing: serial) }
         sessions[serial] = session
         focusedSerial = serial
         hubModel.sessionStates[serial] = session.state
@@ -85,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// 插上 USB 自动镜像（设置里可关）。同一台手机已经通过 WiFi 在镜像时不重复开。
     private func autoMirror(_ devices: [Device]) {
-        guard AppPreferences.autoMirrorUsb else { return }
+        guard hubModel.autoMirrorUsb else { return }
         for d in devices where sessions[d.serial] == nil {
             let twinMirroring = hubModel.entries.first { $0.device.serial == d.serial }?.twin
                 .map { sessions[$0.serial] != nil } ?? false
@@ -101,18 +102,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     // MARK: - 窗口
 
-    @objc func showSettings() {
-        if settingsWindowController == nil {
-            settingsWindowController = SettingsWindowController { [weak self] _ in
-                guard let self else { return }
-                for s in self.sessions.values { s.reconnect() }
-            }
+    /// 编码设置变了，让用到这份设置的会话重连生效：key 为某台手机时只重连它（USB / WiFi 都算）；
+    /// nil 表示默认设置变了，重连所有没单独设置过的手机。
+    private func applyVideoConfigChange(_ key: String?) {
+        for (serial, session) in sessions {
+            let k = hubModel.settingsKey(for: serial)
+            let affected = key.map { $0 == k } ?? !hubModel.hasOwnConfig(k)
+            if affected { session.reconnect() }
         }
-        settingsWindowController?.present()
     }
 
-    @objc func showDeviceList() {
-        homeWindowController.showHome()
+    @objc func showConsole() {
+        consoleWindowController.showConsole()
     }
 
     @objc func disconnectActive() {
@@ -155,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let appMenu = addSubmenu(to: mainMenu, title: appName)
         appMenu.addItem(item("关于 \(appName)", #selector(showAbout)))
         appMenu.addItem(.separator())
-        appMenu.addItem(item("设置…", #selector(showSettings), ","))
+        appMenu.addItem(item("设置…", #selector(showConsole), ","))
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "隐藏 \(appName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"))
         let hideOthers = NSMenuItem(title: "隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -191,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         windowMenu.addItem(NSMenuItem(title: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
         windowMenu.addItem(NSMenuItem(title: "关闭", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         windowMenu.addItem(.separator())
-        windowMenu.addItem(item("设备列表", #selector(showDeviceList), "1"))
+        windowMenu.addItem(item("控制台", #selector(showConsole), "1"))
         windowMenu.addItem(.separator())
         windowMenu.addItem(NSMenuItem(title: "前置全部窗口", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: ""))
 

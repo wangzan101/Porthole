@@ -2,16 +2,18 @@ import AppKit
 import SwiftUI
 import AndroidMirrorCore
 
-/// 设备列表窗口（启动即显示）：列出 USB / WiFi / 模拟器设备，每台可单独连接 / 断开，可同时镜像多台；底部可无线连接。
-final class HomeWindowController: NSWindowController, NSWindowDelegate {
+/// 控制台窗口（启动即显示，关闭只是隐藏）：所有手机一行一台，正在镜像的手机可直接发导航键、重连、
+/// 单独改清晰度 / 编码；底部是无线连接和通用设置（默认画质、自动镜像）。
+/// 窗口总数 = 1 个控制台 + N 个镜像窗口；镜像窗口底栏 ⚙️、⌘1、⌘, 都打开这一个窗口。
+final class ConsoleWindowController: NSWindowController, NSWindowDelegate {
     let model: HubModel
 
     init(model: HubModel) {
         self.model = model
-        let hosting = NSHostingController(rootView: HomeView(model: model))
+        let hosting = NSHostingController(rootView: ConsoleView(model: model))
         hosting.sizingOptions = [.preferredContentSize]
         let win = NSWindow(contentViewController: hosting)
-        win.title = "Android Mirror"
+        win.title = "控制台"
         win.styleMask = [.titled, .closable, .miniaturizable]
         win.isReleasedWhenClosed = false
         win.setContentSize(hosting.view.fittingSize)
@@ -28,6 +30,7 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate {
             _ = model.hasLoaded
             _ = model.manualError
             _ = model.notice?.text
+            _ = model.sessionStates.count
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -51,16 +54,22 @@ final class HomeWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func showHome() {
+    func showConsole() {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// 打开控制台并突出显示某台手机那一行（镜像窗口点 ⚙️）。
+    func showConsole(focusing serial: String) {
+        showConsole()
+        model.highlight(serial)
     }
 
 }
 
 // MARK: - SwiftUI
 
-struct HomeView: View {
+struct ConsoleView: View {
     @Bindable var model: HubModel
 
     var body: some View {
@@ -69,19 +78,19 @@ struct HomeView: View {
             deviceSection
             Divider()
             wirelessSection
-            HStack {
-                Spacer()
-                Button("设置…") { model.onOpenSettings?() }
-            }
+            Divider()
+            GeneralSettingsSection(model: model)
         }
         .padding(20)
-        .frame(width: 420)
+        .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// 列表高度按各行高度相加，超过上限开始滚动，窗口不会无限长高。
     private var listHeight: CGFloat {
-        let rows = CGFloat(min(model.entries.count, 5))
-        return rows * DeviceRow.height + max(0, rows - 1)
+        let rows = model.entries.map { DeviceRow.height(mirroring: model.isMirroring($0.device.serial)) }
+        let total = rows.reduce(0, +) + CGFloat(max(0, rows.count - 1))
+        return min(total, 400)
     }
 
     @ViewBuilder
@@ -102,21 +111,27 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 120)
         } else {
-            // 行高固定，列表高度按行数算；超过 5 台开始滚动，窗口不会无限长高。
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
-                        if index > 0 { Divider().padding(.leading, 52) }
-                        DeviceRow(entry: entry, model: model)
-                            .frame(height: DeviceRow.height)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
+                            if index > 0 { Divider().padding(.leading, 52) }
+                            DeviceRow(entry: entry, model: model)
+                                .frame(height: DeviceRow.height(mirroring: model.isMirroring(entry.device.serial)))
+                                .id(entry.id)
+                        }
                     }
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: listHeight)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+                .onChange(of: model.highlightedSerial) {
+                    guard let serial = model.highlightedSerial else { return }
+                    withAnimation { proxy.scrollTo(serial, anchor: .center) }
+                }
             }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: listHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
         }
         if let notice = model.notice {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -155,16 +170,92 @@ struct HomeView: View {
     }
 }
 
+/// 通用设置：自动镜像 + 默认清晰度 / 编码（没单独设置过的手机都用它）。
+private struct GeneralSettingsSection: View {
+    @Bindable var model: HubModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("通用").font(.subheadline.weight(.medium))
+            Toggle("插上 USB 设备时自动开始镜像", isOn: $model.autoMirrorUsb)
+            HStack(spacing: 8) {
+                Text("默认清晰度")
+                PresetPicker(preset: Binding(
+                    get: { VideoPreset.matching(model.defaultConfig) },
+                    set: { model.setDefaultConfig($0.config(codec: model.defaultConfig.codec)) }))
+                Spacer(minLength: 8)
+                Text("编码")
+                CodecPicker(codec: Binding(
+                    get: { model.defaultConfig.codec },
+                    set: { model.setDefaultConfig(VideoPreset.matching(model.defaultConfig).config(codec: $0)) }))
+            }
+            Text("\(VideoPreset.matching(model.defaultConfig).summary)。每台手机也可以在上面单独设置，并会被记住；改了之后正在镜像的手机自动重连生效。部分老机型不支持 H.265，连不上时请换 H.264。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+private struct PresetPicker: View {
+    @Binding var preset: VideoPreset
+
+    var body: some View {
+        Picker("清晰度", selection: $preset) {
+            ForEach(VideoPreset.allCases) { p in Text(p.title).tag(p) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+}
+
+private struct CodecPicker: View {
+    @Binding var codec: String
+
+    var body: some View {
+        Picker("编码", selection: $codec) {
+            Text("H.265").tag("h265")
+            Text("H.264").tag("h264")
+        }
+        .labelsHidden()
+        .fixedSize()
+    }
+}
+
 private struct DeviceRow: View {
-    static let height: CGFloat = 56
+    static let headerHeight: CGFloat = 56
+    /// 镜像中多出来的两行（导航键 + 画质设置）。
+    static let controlsHeight: CGFloat = 66
+
+    static func height(mirroring: Bool) -> CGFloat {
+        mirroring ? headerHeight + controlsHeight : headerHeight
+    }
 
     let entry: DeviceEntry
     let model: HubModel
 
     private var device: Device { entry.device }
     private var state: ConnectionState? { model.sessionStates[device.serial] }
+    private var isHighlighted: Bool { model.highlightedSerial == device.serial }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header.frame(height: Self.headerHeight)
+            if state != nil {
+                controls
+                    .padding(.leading, 52)
+                    .padding(.trailing, 12)
+                    .frame(height: Self.controlsHeight, alignment: .top)
+            }
+        }
+        .background(isHighlighted ? Color.accentColor.opacity(0.15) : .clear)
+        .animation(.easeInOut(duration: 0.3), value: isHighlighted)
+        .contentShape(Rectangle())
+        .contextMenu { moreMenu }
+    }
+
+    private var header: some View {
         HStack(spacing: 12) {
             Image(systemName: device.transport == .emulator ? "desktopcomputer" : "iphone")
                 .font(.system(size: 22))
@@ -191,8 +282,43 @@ private struct DeviceRow: View {
             trailing
         }
         .padding(.horizontal, 12)
-        .contentShape(Rectangle())
-        .contextMenu { moreMenu }
+    }
+
+    /// 镜像中：导航键 + 重连；这台手机自己的清晰度 / 编码。
+    private var controls: some View {
+        let serial = device.serial
+        let key = model.settingsKey(for: serial)
+        let streaming = state == .streaming
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                navButton("返回", "chevron.backward", KeycodeMap.back).disabled(!streaming)
+                navButton("主页", "circle", KeycodeMap.home).disabled(!streaming)
+                navButton("多任务", "square.on.square", KeycodeMap.appSwitch).disabled(!streaming)
+                Spacer(minLength: 8)
+                Button("重新连接") { model.onReconnect?(serial) }
+            }
+            HStack(spacing: 8) {
+                Text("清晰度").foregroundStyle(.secondary)
+                PresetPicker(preset: Binding(
+                    get: { VideoPreset.matching(model.config(forKey: key)) },
+                    set: { model.setConfig($0.config(codec: model.config(forKey: key).codec), forKey: key) }))
+                Spacer(minLength: 8)
+                Text("编码").foregroundStyle(.secondary)
+                CodecPicker(codec: Binding(
+                    get: { model.config(forKey: key).codec },
+                    set: { model.setConfig(VideoPreset.matching(model.config(forKey: key)).config(codec: $0), forKey: key) }))
+            }
+            .help(model.hasOwnConfig(key) ? "这台手机的设置（已记住）" : "当前跟随默认设置，修改后单独记住")
+        }
+        .controlSize(.small)
+        .font(.caption)
+    }
+
+    private func navButton(_ title: String, _ symbol: String, _ keycode: UInt32) -> some View {
+        Button { model.onNavKey?(device.serial, keycode) } label: {
+            Label(title, systemImage: symbol)
+        }
+        .help(title)
     }
 
     private var subtitle: String {
@@ -224,7 +350,7 @@ private struct DeviceRow: View {
                 Button("显示") { model.onShowMirror?(device.serial) }
                 Button("断开") { model.onDisconnect?(device.serial) }
             } else if device.isOnline {
-                Button("连接") { model.onConnect?(device) }
+                Button("开始镜像") { model.onConnect?(device) }
                     .buttonStyle(.borderedProminent)
             }
             if hasMoreMenu {

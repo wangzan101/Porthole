@@ -63,27 +63,61 @@ public enum VideoPreset: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
-/// 编码参数持久化（UserDefaults）。默认返回平衡档。
+/// 编码参数持久化（UserDefaults）。
+/// - 默认设置：没单独设置过的手机都用它；从未保存过时为平衡档。
+/// - 按手机的设置：key 为手机的 `ro.serialno`（USB serial 即是），WiFi 连接也用同一个 key，
+///   所以同一台手机无论怎么连都记住同一份设置。
 public enum Settings {
     private static let storageKey = "videoConfig"
+    private static let deviceStorageKey = "deviceVideoConfigs"
+
+    // MARK: 默认设置
 
     public static func load(from defaults: UserDefaults = .standard) -> VideoConfig {
-        guard let d = defaults.dictionary(forKey: storageKey),
-              let codec = d["codec"] as? String,
-              let maxSize = d["maxSize"] as? String,
-              let bitRate = d["bitRate"] as? String,
-              let maxFps = d["maxFps"] as? String else {
-            return VideoPreset.balanced.config
-        }
-        return VideoConfig(codec: codec, maxSize: maxSize, bitRate: bitRate, maxFps: maxFps)
+        decode(defaults.dictionary(forKey: storageKey)) ?? VideoPreset.balanced.config
     }
 
     public static func save(_ config: VideoConfig, to defaults: UserDefaults = .standard) {
-        defaults.set([
+        defaults.set(encode(config), forKey: storageKey)
+    }
+
+    // MARK: 按手机
+
+    /// 所有单独设置过的手机：key → 设置。
+    public static func loadDeviceOverrides(from defaults: UserDefaults = .standard) -> [String: VideoConfig] {
+        let all = defaults.dictionary(forKey: deviceStorageKey) ?? [:]
+        return all.compactMapValues { decode($0 as? [String: Any]) }
+    }
+
+    /// 某台手机实际使用的设置：单独设置过用它自己的，否则用默认设置。
+    public static func load(device key: String, from defaults: UserDefaults = .standard) -> VideoConfig {
+        loadDeviceOverrides(from: defaults)[key] ?? load(from: defaults)
+    }
+
+    /// 记住某台手机的设置。
+    public static func save(_ config: VideoConfig, device key: String, to defaults: UserDefaults = .standard) {
+        var all = defaults.dictionary(forKey: deviceStorageKey) ?? [:]
+        all[key] = encode(config)
+        defaults.set(all, forKey: deviceStorageKey)
+    }
+
+    // MARK: 编解码
+
+    private static func encode(_ config: VideoConfig) -> [String: String] {
+        [
             "codec": config.codec,
             "maxSize": config.maxSize,
             "bitRate": config.bitRate,
             "maxFps": config.maxFps,
-        ], forKey: storageKey)
+        ]
+    }
+
+    private static func decode(_ d: [String: Any]?) -> VideoConfig? {
+        guard let d,
+              let codec = d["codec"] as? String,
+              let maxSize = d["maxSize"] as? String,
+              let bitRate = d["bitRate"] as? String,
+              let maxFps = d["maxFps"] as? String else { return nil }
+        return VideoConfig(codec: codec, maxSize: maxSize, bitRate: bitRate, maxFps: maxFps)
     }
 }

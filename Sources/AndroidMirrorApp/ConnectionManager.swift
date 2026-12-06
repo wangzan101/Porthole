@@ -45,6 +45,9 @@ final class ConnectionManager: @unchecked Sendable {
     private var stopped = false
     private let lock = NSLock()
 
+    /// 编码设置的 key（手机 ro.serialno），首次连接时解析后缓存。
+    private var resolvedSettingsKey: String?
+
     /// 设备剪贴板内容（server 主动上报）回调，在 drain 线程触发。
     var onDeviceClipboard: ((String) -> Void)?
     /// 连接状态变化回调，在连接线程触发。
@@ -201,6 +204,16 @@ final class ConnectionManager: @unchecked Sendable {
         }
     }
 
+    /// 本设备编码设置的 key：USB / 模拟器直接用 serial；WiFi 连接查 ro.serialno，
+    /// 这样同一台手机不管走 USB 还是 WiFi 都用同一份设置（与 HubModel.settingsKey 一致）。
+    private func settingsKey() -> String {
+        if let k = resolvedSettingsKey { return k }
+        guard Self.isWifiSerial(serial) else { resolvedSettingsKey = serial; return serial }
+        guard let phys = Self.physicalSerial(of: serial) else { return serial } // 查不到先用 serial，下次再查
+        resolvedSettingsKey = phys
+        return phys
+    }
+
     // MARK: - 单次连接
 
     /// 完成一次完整连接：push → listen（系统分配端口，多设备互不冲突）→ reverse → spawn(stay_awake=true) → accept(video,control) → 回调 videoHandler。
@@ -253,7 +266,7 @@ final class ConnectionManager: @unchecked Sendable {
         step(.launchingServer)
         let spawn = Process()
         spawn.executableURL = URL(fileURLWithPath: Self.adbPath)
-        let cfg = Settings.load()
+        let cfg = Settings.load(device: settingsKey())
         spawn.arguments = ["-s", serial, "shell",
             "CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server \(Self.scrcpyVersion) scid=\(scid) log_level=info audio=false stay_awake=true video_codec=\(cfg.codec) max_size=\(cfg.maxSize) video_bit_rate=\(cfg.bitRate) max_fps=\(cfg.maxFps)"]
         let outPipe = Pipe()

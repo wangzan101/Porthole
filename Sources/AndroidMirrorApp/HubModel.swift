@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import AndroidMirrorCore
 
-/// 设备数据中心：设备列表（track-devices 推送）、每台设备的镜像状态、无线连接操作。
-/// 设备列表窗口和菜单栏图标共用这一个模型。
+/// 设备数据中心：设备列表（track-devices 推送）、每台设备的镜像状态、编码设置、无线连接操作。
+/// 控制台窗口和菜单栏图标共用这一个模型。
 @MainActor @Observable
 final class HubModel {
     /// adb 报告的原始设备列表。
@@ -27,10 +27,26 @@ final class HubModel {
     private(set) var manualBusy = false
     private(set) var manualError: String?
 
+    /// 默认编码设置（没单独设置过的手机都用它）。
+    private(set) var defaultConfig = Settings.load()
+    /// 单独设置过的手机：settingsKey → 设置。
+    private(set) var deviceConfigs = Settings.loadDeviceOverrides()
+    /// 插上 USB 自动开始镜像。
+    var autoMirrorUsb = AppPreferences.autoMirrorUsb {
+        didSet { AppPreferences.autoMirrorUsb = autoMirrorUsb }
+    }
+    /// 从镜像窗口 ⚙️ 跳过来时要突出显示的那一行（serial），片刻后自动清除。
+    private(set) var highlightedSerial: String?
+    @ObservationIgnored private var highlightTask: Task<Void, Never>?
+
     @ObservationIgnored var onConnect: ((Device) -> Void)?
     @ObservationIgnored var onDisconnect: ((String) -> Void)?
     @ObservationIgnored var onShowMirror: ((String) -> Void)?
-    @ObservationIgnored var onOpenSettings: (() -> Void)?
+    @ObservationIgnored var onReconnect: ((String) -> Void)?
+    /// 给某台正在镜像的手机发导航键（serial, AKEYCODE）。
+    @ObservationIgnored var onNavKey: ((String, UInt32) -> Void)?
+    /// 编码设置变了：参数为 settingsKey；nil 表示默认设置变了。
+    @ObservationIgnored var onVideoConfigChanged: ((String?) -> Void)?
     /// 新插入（或刚授权）的 USB 设备，用于「插上自动镜像」。启动时已在的设备不算。
     @ObservationIgnored var onUsbAttached: (([Device]) -> Void)?
 
@@ -51,6 +67,43 @@ final class HubModel {
     }
 
     func isMirroring(_ serial: String) -> Bool { sessionStates[serial] != nil }
+
+    // MARK: - 编码设置
+
+    /// 某个连接对应的设置 key：手机的 ro.serialno。USB serial 本身就是；WiFi 用查到的 ro.serialno，
+    /// 还没查到时先用 WiFi serial（与 ConnectionManager.settingsKey 一致）。
+    func settingsKey(for serial: String) -> String {
+        ConnectionManager.isWifiSerial(serial) ? (physicalSerials[serial] ?? serial) : serial
+    }
+
+    func config(forKey key: String) -> VideoConfig { deviceConfigs[key] ?? defaultConfig }
+
+    func hasOwnConfig(_ key: String) -> Bool { deviceConfigs[key] != nil }
+
+    func setConfig(_ config: VideoConfig, forKey key: String) {
+        guard config != self.config(forKey: key) else { return }
+        deviceConfigs[key] = config
+        Settings.save(config, device: key)
+        onVideoConfigChanged?(key)
+    }
+
+    func setDefaultConfig(_ config: VideoConfig) {
+        guard config != defaultConfig else { return }
+        defaultConfig = config
+        Settings.save(config)
+        onVideoConfigChanged?(nil)
+    }
+
+    /// 控制台里突出显示某一行（镜像窗口点 ⚙️ 时）。
+    func highlight(_ serial: String) {
+        highlightedSerial = serial
+        highlightTask?.cancel()
+        highlightTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            self?.highlightedSerial = nil
+        }
+    }
 
     private func update(_ list: [Device]) {
         let previous = devices

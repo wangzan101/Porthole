@@ -1,8 +1,10 @@
 import Metal
 import MetalKit
 import CoreVideo
+import AndroidMirrorCore
 
 /// NV12（video-range）Metal 渲染：Y(r8Unorm) + UV(rg8Unorm) 两平面，BT.601 YUV→RGB。
+/// 四边各裁掉 `CoordinateMapper.edgeInset` 像素，去掉 server 缩放取整留下的黑边。
 final class MetalRenderer: NSObject, MTKViewDelegate {
     let device: MTLDevice
     let textureCache: CVMetalTextureCache
@@ -56,10 +58,12 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         }
         fragment float4 fragmentShader(VertexOut in [[stage_in]],
             texture2d<float> texY [[texture(0)]],
-            texture2d<float> texUV [[texture(1)]]) {
+            texture2d<float> texUV [[texture(1)]],
+            constant float2 &inset [[buffer(0)]]) {
             constexpr sampler s(coord::normalized, address::clamp_to_edge, filter::linear);
-            float y = texY.sample(s, in.texCoord).r;
-            float2 uv = texUV.sample(s, in.texCoord).rg;
+            float2 tc = inset + in.texCoord * (1.0 - 2.0 * inset);
+            float y = texY.sample(s, tc).r;
+            float2 uv = texUV.sample(s, tc).rg;
             float c = y - 16.0/255.0;
             float d = uv.x - 0.5;
             float e = uv.y - 0.5;
@@ -95,6 +99,9 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             encoder.setRenderPipelineState(pipeline)
             encoder.setFragmentTexture(yTex, index: 0)
             encoder.setFragmentTexture(uvTex, index: 1)
+            let e = Float(CoordinateMapper.edgeInset)
+            var inset = SIMD2<Float>(e / Float(yTex.width), e / Float(yTex.height))
+            encoder.setFragmentBytes(&inset, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
         encoder.endEncoding()

@@ -258,7 +258,8 @@ final class MirrorSession: @unchecked Sendable {
         let bounds = windowController.mirrorView.bounds
         guard vw > 0, vh > 0, bounds.width > 0, bounds.height > 0, state == .streaming else { return nil }
         let (x, y) = CoordinateMapper.mapToDevice(px: Double(point.x), py: Double(point.y),
-            viewW: Double(bounds.width), viewH: Double(bounds.height), videoW: vw, videoH: vh)
+            viewW: Double(bounds.width), viewH: Double(bounds.height), videoW: vw, videoH: vh,
+            inset: CoordinateMapper.edgeInset)
         return (x, y, UInt16(vw), UInt16(vh))
     }
 

@@ -1,9 +1,8 @@
 import AppKit
-import QuartzCore
 import AndroidMirrorCore
 
 /// 一台设备的镜像窗口：Metal 画面 + 底部导航条 + 连接状态浮层。
-/// 只管界面（宽高比、底栏动画、浮层），连接与输入逻辑在 MirrorSession。
+/// 只管界面（宽高比、常驻导航条、浮层），连接与输入逻辑在 MirrorSession。
 final class MirrorWindowController: NSWindowController, NSWindowDelegate {
     let mirrorView: MirrorView
     let renderer: MetalRenderer
@@ -18,13 +17,6 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
     var onBecomeKey: (() -> Void)?
 
     private let navBarHeight: CGFloat = 44
-    private var navBarExpanded = false
-    private var navBarHeightConstraint: NSLayoutConstraint!
-    private var navBarAnimTimer: Timer?
-    private var navBarAnimStart: CFTimeInterval = 0
-    private var navBarAnimFromH: CGFloat = 0
-    private var navBarAnimToH: CGFloat = 0
-    private var mouseMonitor: Any?
 
     /// 已应用到窗口宽高比的视频尺寸。
     private var videoWidth = 0
@@ -42,7 +34,6 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
             backing: .buffered, defer: false)
         win.title = title
         win.isReleasedWhenClosed = false
-        win.acceptsMouseMovedEvents = true
         win.backgroundColor = .black
         super.init(window: win)
         win.delegate = self
@@ -52,7 +43,6 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
             v.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(v)
         }
-        navBarHeightConstraint = navBar.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([
             mirrorView.topAnchor.constraint(equalTo: container.topAnchor),
             mirrorView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
@@ -61,15 +51,13 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
             navBar.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             navBar.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             navBar.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            navBarHeightConstraint,
+            navBar.heightAnchor.constraint(equalToConstant: navBarHeight),
             overlay.topAnchor.constraint(equalTo: mirrorView.topAnchor),
             overlay.bottomAnchor.constraint(equalTo: mirrorView.bottomAnchor),
             overlay.leadingAnchor.constraint(equalTo: mirrorView.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: mirrorView.trailingAnchor),
         ])
         win.contentView = container
-        navBar.alphaValue = 0
-        navBar.isHidden = true
 
         // 按设备记住窗口位置与宽度（高度随宽高比自动算）。
         win.setFrameAutosaveName("mirror-\(serial)")
@@ -81,11 +69,6 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
             }
         }
         win.makeFirstResponder(mirrorView)
-
-        mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] event in
-            MainActor.assumeIsolated { self?.handleMouseMoved(event) }
-            return event
-        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -117,75 +100,46 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        if let m = mouseMonitor { NSEvent.removeMonitor(m) }
-        mouseMonitor = nil
-        navBarAnimTimer?.invalidate()
-        navBarAnimTimer = nil
         onClose?()
         onClose = nil
     }
 
     // MARK: - 宽高比
 
-    /// 按当前视频尺寸 + 底栏高度重设窗口宽高比与高度（顶部锚定，底部随底栏伸缩）。
-    private func applyVideoAspectRatio(navH: CGFloat? = nil) {
+    /// 拖动缩放时保持画面比例：导航条高度固定，所以不能用 contentAspectRatio（它会连导航条一起等比缩放，画面被拉伸）。
+    /// 主要拖宽度就按宽度算高度，主要拖高度就按高度算宽度。
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        guard videoWidth > 0, videoHeight > 0 else { return frameSize }
+        let vw = CGFloat(videoWidth)
+        let vh = CGFloat(videoHeight)
+        let fixedH = navBarHeight + chromeHeight(sender)
+        let dw = abs(frameSize.width - sender.frame.width)
+        let dh = abs(frameSize.height - sender.frame.height)
+        if dh > dw {
+            let videoH = max(frameSize.height - fixedH, 1)
+            return NSSize(width: (videoH * vw / vh).rounded(), height: frameSize.height)
+        }
+        return NSSize(width: frameSize.width, height: (frameSize.width * vh / vw).rounded() + fixedH)
+    }
+
+    /// 标题栏高度（窗口高度 − 内容高度）。
+    private func chromeHeight(_ window: NSWindow) -> CGFloat {
+        let contentH = window.contentView?.frame.height ?? 0
+        return contentH > 0 ? window.frame.height - contentH : 0
+    }
+
+    /// 按当前视频尺寸重设窗口高度（顶部锚定，宽度不变）。
+    private func applyVideoAspectRatio() {
         guard let window else { return }
         let vw = CGFloat(videoWidth)
         let vh = CGFloat(videoHeight)
         guard vw > 0, vh > 0 else { return }
-        let h = navH ?? (navBarExpanded ? navBarHeight : 0)
-        window.contentAspectRatio = NSSize(width: vw, height: vh + h)
         let curW = mirrorView.bounds.width
         guard curW > 0 else { return }
-        let targetVideoH = curW * vh / vw
         var frame = window.frame
-        let contentH = window.contentView?.frame.height ?? 0
-        let chrome = contentH > 0 ? frame.height - contentH : 0
         let oldMaxY = frame.maxY
-        frame.size.height = targetVideoH + h + chrome
+        frame.size.height = (curW * vh / vw).rounded() + navBarHeight + chromeHeight(window)
         frame.origin.y = oldMaxY - frame.size.height // 顶部锚定
         window.setFrame(frame, display: true)
-    }
-
-    // MARK: - 底部导航条
-
-    /// 鼠标接近底部时展开导航条（滞回防窗口高度变化抖动）。
-    private func handleMouseMoved(_ event: NSEvent) {
-        guard event.window === window else { return }
-        let p = event.locationInWindow
-        let showThreshold: CGFloat = 28
-        let hideThreshold: CGFloat = navBarHeight + 48
-        let threshold = navBarExpanded ? hideThreshold : showThreshold
-        setNavBarVisible(p.y >= 0 && p.y <= threshold)
-    }
-
-    private func setNavBarVisible(_ visible: Bool) {
-        guard visible != navBarExpanded else { return }
-        navBarExpanded = visible
-        navBar.isHidden = false
-        navBarAnimFromH = navBarHeightConstraint.constant
-        navBarAnimToH = visible ? navBarHeight : 0
-        navBarAnimStart = CACurrentMediaTime()
-        if navBarAnimTimer == nil {
-            let timer = Timer(timeInterval: 1.0 / 60.0, target: self, selector: #selector(navBarTick), userInfo: nil, repeats: true)
-            RunLoop.main.add(timer, forMode: .common)
-            navBarAnimTimer = timer
-        }
-    }
-
-    /// 每帧更新底栏高度 + 窗口高度 + 图标透明度（easeInOutCubic，250ms，可中断）。
-    @objc private func navBarTick() {
-        let duration: TimeInterval = 0.25
-        let t = min(1.0, (CACurrentMediaTime() - navBarAnimStart) / duration)
-        let e: Double = t < 0.5 ? (4 * t * t * t) : (1 - pow(-2 * t + 2, 3) / 2)
-        let navH = navBarAnimFromH + (navBarAnimToH - navBarAnimFromH) * CGFloat(e)
-        navBarHeightConstraint.constant = navH
-        navBar.alphaValue = navBarAnimToH == 0 ? CGFloat(1 - e) : CGFloat(e)
-        applyVideoAspectRatio(navH: navH)
-        if t >= 1.0 {
-            navBarAnimTimer?.invalidate()
-            navBarAnimTimer = nil
-            if navBarAnimToH == 0 { navBar.isHidden = true }
-        }
     }
 }

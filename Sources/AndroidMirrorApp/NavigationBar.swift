@@ -2,7 +2,7 @@ import AppKit
 
 /// 底部导航条：返回 / 主页 / 多任务 / 设置四个 SF Symbols 按钮。
 /// 外观跟窗口标题栏一致（标题栏材质，随浅色 / 深色模式和窗口是否激活变化），顶部一条分隔线。
-/// 由 MirrorWindowController 控制显隐（默认隐藏，鼠标接近底部浮现）。
+/// 常驻在镜像窗口底部，高度固定（见 MirrorWindowController）。
 final class NavigationBar: NSVisualEffectView {
     var onBack: (() -> Void)?
     var onHome: (() -> Void)?

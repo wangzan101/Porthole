@@ -1,7 +1,8 @@
 import AppKit
 
-/// 底部悬浮导航条：三个 SF Symbols 导航键（返回 / 主页 / 多任务），毛玻璃胶囊样式。
-/// 由 AppDelegate 控制显隐（默认隐藏，鼠标接近底部浮现）。
+/// 底部导航条：返回 / 主页 / 多任务 / 设置四个 SF Symbols 按钮。
+/// 外观跟窗口标题栏一致（标题栏材质，随浅色 / 深色模式和窗口是否激活变化），顶部一条分隔线。
+/// 由 MirrorWindowController 控制显隐（默认隐藏，鼠标接近底部浮现）。
 final class NavigationBar: NSVisualEffectView {
     var onBack: (() -> Void)?
     var onHome: (() -> Void)?
@@ -10,11 +11,21 @@ final class NavigationBar: NSVisualEffectView {
 
     init() {
         super.init(frame: .zero)
-        material = .hudWindow
-        blendingMode = .withinWindow
-        state = .active
+        material = .titlebar
+        blendingMode = .behindWindow
+        state = .followsWindowActiveState
         wantsLayer = true
         layer?.masksToBounds = true
+
+        let separator = NSBox()
+        separator.boxType = .separator
+        separator.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(separator)
+        NSLayoutConstraint.activate([
+            separator.topAnchor.constraint(equalTo: topAnchor),
+            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
+            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
 
         let back = makeButton("chevron.left", hint: "返回")
         let home = makeButton("house.fill", hint: "主页")

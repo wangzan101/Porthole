@@ -50,6 +50,13 @@ final class MetalRenderer: NSObject, MTKViewDelegate, @unchecked Sendable {
         }
     }
 
+    /// 最新解码帧（任意线程），控制台缩略图用。
+    func latestFrame() -> CVPixelBuffer? {
+        lock.lock()
+        defer { lock.unlock() }
+        return latestPixelBuffer
+    }
+
     private func buildPipeline() {
         let shader = """
         #include <metal_stdlib>

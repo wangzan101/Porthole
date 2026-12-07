@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Porthole 控制台 · 精修方案</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
+  --accent:#0a7cff; --green:#2fb94f; --orange:#f59300; --red:#ff3b30;
+}
+.light{
+  --desk1:#c9d6ea; --desk2:#e9d8e4; --desk3:#d8e6df;
+  --win:#f0f0f2; --win-top:#f6f6f8; --box:#ffffff; --boxline:rgba(0,0,0,.075);
+  --text:#1d1d1f; --text2:#6e6e73; --text3:#a1a1a6; --sep:rgba(0,0,0,.09);
+  --ctl:#ffffff; --ctl-shadow:0 0 0 .5px rgba(0,0,0,.16),0 .5px 1.5px rgba(0,0,0,.1);
+  --track:rgba(0,0,0,.075); --hover:rgba(0,0,0,.045);
+  --sidebar:rgba(226,226,232,.82); --menu:rgba(246,246,248,.92); --menubar:rgba(255,255,255,.55);
+  --tile:#eef0f4; --chip:rgba(0,0,0,.055);
+  --winshadow:0 0 0 .5px rgba(0,0,0,.18),0 22px 50px rgba(30,40,70,.22),0 4px 12px rgba(30,40,70,.08);
+}
+.dark{
+  --desk1:#1b2234; --desk2:#2c1f33; --desk3:#16282a;
+  --win:#232325; --win-top:#2a2a2c; --box:#2e2e31; --boxline:rgba(255,255,255,.06);
+  --text:#f5f5f7; --text2:#a1a1a6; --text3:#6b6b70; --sep:rgba(255,255,255,.08);
+  --ctl:#4a4a4e; --ctl-shadow:0 0 0 .5px rgba(0,0,0,.5),inset 0 .5px 0 rgba(255,255,255,.1);
+  --track:rgba(255,255,255,.08); --hover:rgba(255,255,255,.06);
+  --sidebar:rgba(40,40,44,.86); --menu:rgba(44,44,48,.94); --menubar:rgba(30,30,34,.55);
+  --tile:#3a3a3e; --chip:rgba(255,255,255,.08);
+  --winshadow:0 0 0 .5px rgba(255,255,255,.12),0 0 0 1px rgba(0,0,0,.6),0 22px 50px rgba(0,0,0,.5);
+  --green:#32d158;
+}
+*{box-sizing:border-box}
+html,body{margin:0;font-family:var(--font);-webkit-font-smoothing:antialiased}
+body{min-height:100vh;background:#f5f5f7;color:#1d1d1f}
+
+/* ---------- 页面框架（非 App 本身） ---------- */
+.page{display:grid;grid-template-columns:300px 1fr;min-height:100vh}
+.side{background:#fff;border-right:1px solid #e5e5ea;padding:22px 20px;position:sticky;top:0;height:100vh;overflow:auto}
+.side h1{font-size:17px;margin:0 0 4px}
+.side .lead{font-size:12px;color:#6e6e73;margin:0 0 18px;line-height:1.5}
+.pick{display:block;width:100%;text-align:left;border:1px solid #e5e5ea;background:#fff;border-radius:10px;padding:10px 12px;margin-bottom:8px;cursor:pointer;font:inherit;color:inherit}
+.pick:hover{border-color:#c7c7cc}
+.pick.on{border-color:var(--accent);box-shadow:0 0 0 3px rgba(10,124,255,.15)}
+.pick b{font-size:14px;display:flex;align-items:center;gap:6px}
+.pick span{display:block;font-size:12px;color:#6e6e73;margin-top:3px;line-height:1.45}
+.tag{font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;background:#e8f1ff;color:var(--accent)}
+.tag.size{background:#f2f2f7;color:#6e6e73}
+.ctrl-h{font-size:11px;font-weight:600;color:#8e8e93;text-transform:uppercase;letter-spacing:.04em;margin:18px 0 6px}
+.toggles{display:flex;background:#f2f2f7;border-radius:8px;padding:2px}
+.toggles button{flex:1;border:0;background:transparent;font:inherit;font-size:12px;padding:5px 0;border-radius:6px;cursor:pointer;color:#3a3a3c}
+.toggles button.on{background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.12);font-weight:600}
+.notes{font-size:12.5px;line-height:1.6;color:#3a3a3c;margin-top:18px;border-top:1px solid #e5e5ea;padding-top:14px}
+.notes h3{font-size:13px;margin:10px 0 2px}
+.notes ul{margin:2px 0 0;padding-left:16px}
+.stage{padding:40px;display:flex;align-items:flex-start;justify-content:safe center;flex-wrap:wrap;gap:36px;
+  background:radial-gradient(1200px 700px at 10% 0%,var(--desk1),transparent 60%),radial-gradient(900px 700px at 100% 30%,var(--desk2),transparent 60%),radial-gradient(900px 600px at 30% 100%,var(--desk3),transparent 60%),var(--desk1);
+  min-height:100vh;align-content:flex-start;transition:background .3s;overflow-x:auto}
+.stage>*{flex:none}
+@media (max-width:1100px){.stage{zoom:.85;padding:28px}}
+@media (max-width:900px){.page{grid-template-columns:240px 1fr}.stage{zoom:.72;padding:20px}}
+.cap{font-size:12px;color:var(--text2);margin:0 0 8px 4px;display:flex;gap:6px;align-items:center}
+.cap kbd{font-family:var(--font);font-size:11px;background:var(--chip);padding:0 5px;border-radius:4px}
+.col{display:flex;flex-direction:column}
+
+/* ---------- macOS 组件 ---------- */
+.app{color:var(--text);font-size:13px;line-height:1.3}
+.win{background:var(--win);border-radius:12px;box-shadow:var(--winshadow);overflow:hidden;position:relative}
+.tb{height:38px;display:flex;align-items:center;padding:0 14px;position:relative}
+.tb.tall{height:52px;background:var(--win-top);border-bottom:.5px solid var(--sep)}
+.lights{display:flex;gap:8px}
+.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12)}
+.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.tb .title{position:absolute;left:0;right:0;text-align:center;font-weight:600;font-size:13px;color:var(--text);pointer-events:none}
+.tb .title.left{position:static;text-align:left;margin-left:18px;font-size:15px}
+.tb .tools{margin-left:auto;display:flex;gap:4px;align-items:center}
+.tbtn{width:30px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--text2)}
+.tbtn:hover{background:var(--hover)}
+.ic{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ic.s{width:12px;height:12px}.ic.m{width:14px;height:14px}.ic.l{width:20px;height:20px}.ic.xl{width:28px;height:28px}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:22px;padding:0 10px;border-radius:6px;background:var(--ctl);box-shadow:var(--ctl-shadow);font-size:13px;color:var(--text);white-space:nowrap;cursor:default}
+.btn.p{background:linear-gradient(#2a8cff,#0a72f5);color:#fff;box-shadow:0 0 0 .5px rgba(0,60,160,.3),0 .5px 1px rgba(0,0,0,.15)}
+.btn.sm{height:19px;font-size:11.5px;padding:0 8px;border-radius:5px;gap:4px}
+.btn.lg{height:28px;font-size:13px;padding:0 14px;border-radius:7px}
+.btn.ico{width:26px;padding:0}
+.btn.sm.ico{width:24px}
+.btn.plain{background:transparent;box-shadow:none;color:var(--text2)}
+.btn.danger{color:var(--red)}
+.btn.dis{opacity:.45}
+.seg{display:inline-flex;background:var(--track);border-radius:7px;padding:2px;gap:0}
+.seg span{padding:0 11px;height:20px;line-height:20px;border-radius:5px;font-size:12px;color:var(--text)}
+.seg span.on{background:var(--ctl);box-shadow:var(--ctl-shadow)}
+.seg.sm span{height:17px;line-height:17px;font-size:11px;padding:0 8px}
+.pop{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 6px 0 10px;border-radius:6px;background:var(--ctl);box-shadow:var(--ctl-shadow);font-size:13px}
+.pop.sm{height:19px;font-size:11.5px;padding:0 4px 0 8px}
+.pop .chev{width:16px;height:16px;border-radius:4px;background:var(--accent);display:grid;place-items:center}
+.pop.sm .chev{width:14px;height:14px}
+.pop .chev svg{width:9px;height:9px;stroke:#fff;stroke-width:2.2;fill:none}
+.sw{width:32px;height:19px;border-radius:10px;background:var(--accent);position:relative;flex:none}
+.sw::after{content:"";position:absolute;right:2px;top:2px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.sw.off{background:var(--track)}
+.sw.off::after{right:auto;left:2px}
+.sw.sm{width:26px;height:15px}.sw.sm::after{width:11px;height:11px}
+.slider{flex:1;position:relative;height:20px;min-width:120px}
+.slider .t{position:absolute;left:0;right:0;top:8px;height:4px;border-radius:2px;background:var(--track)}
+.slider .f{position:absolute;left:0;top:8px;height:4px;border-radius:2px;background:var(--accent)}
+.slider .k{position:absolute;top:0;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.18),0 1px 3px rgba(0,0,0,.25);transform:translateX(-50%)}
+.slider .ticks{position:absolute;left:10px;right:10px;top:16px;display:flex;justify-content:space-between}
+.slider .ticks i{width:1px;height:5px;background:var(--text3)}
+.field{height:24px;border-radius:6px;background:var(--box);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.2),inset 0 .5px 1px rgba(0,0,0,.06);padding:0 8px;display:flex;align-items:center;color:var(--text3);font-size:13px;flex:1}
+.dark .field{background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 .5px rgba(255,255,255,.15)}
+.field.focus{box-shadow:0 0 0 3px rgba(10,124,255,.35),inset 0 0 0 .5px var(--accent);color:var(--text)}
+
+.group{background:var(--box);border-radius:10px;box-shadow:0 0 0 .5px var(--boxline)}
+.row{display:flex;align-items:center;gap:10px;padding:0 12px;min-height:40px}
+.row+.row{border-top:.5px solid var(--sep)}
+.row .lbl{flex:1}
+.row .lbl small{display:block;color:var(--text2);font-size:11px;margin-top:1px}
+.sec-h{font-size:13px;font-weight:600;margin:18px 2px 7px;display:flex;align-items:center}
+.sec-h:first-child{margin-top:4px}
+.foot{font-size:11px;color:var(--text2);margin:6px 4px 0;line-height:1.45}
+.foot a,.link{color:var(--accent);text-decoration:none}
+.muted{color:var(--text2)}.faint{color:var(--text3)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block;flex:none}
+.dot.gray{background:var(--text3)}.dot.orange{background:var(--orange)}
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:10px;font-size:11.5px;font-weight:500;background:rgba(47,185,79,.13);color:var(--green)}
+.chip{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:5px;background:var(--chip);font-size:11px;color:var(--text2)}
+.sub{font-size:11px;color:var(--text2);display:flex;align-items:center;gap:4px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name{font-weight:600;font-size:13px}
+.tile{width:34px;height:34px;border-radius:8px;background:var(--tile);display:grid;place-items:center;color:var(--text2);flex:none}
+.tile.live{background:linear-gradient(150deg,#5a8dff,#9d6bff);color:#fff}
+
+/* 手机缩略图 */
+.phone{background:#111;border-radius:14px;padding:3px;box-shadow:0 0 0 1px rgba(255,255,255,.08) inset,0 6px 18px rgba(0,0,0,.18);flex:none;position:relative}
+.phone .scr{border-radius:11px;width:100%;height:100%;overflow:hidden;position:relative;background:linear-gradient(170deg,#2b2b30,#1a1a1d)}
+.phone.live .scr{background:linear-gradient(165deg,#3e7bff 0%,#8d5cf6 55%,#f06aa8 100%)}
+.phone .clock{position:absolute;top:18%;left:0;right:0;text-align:center;color:rgba(255,255,255,.92);font-weight:300;letter-spacing:-.02em}
+.phone .apps{position:absolute;left:11%;right:11%;bottom:13%;display:grid;grid-template-columns:repeat(4,1fr);gap:9%}
+.phone .apps i{aspect-ratio:1;border-radius:26%;background:rgba(255,255,255,.85)}
+.phone .apps i:nth-child(3n){background:rgba(255,230,140,.95)}
+.phone .apps i:nth-child(4n+1){background:rgba(160,230,255,.95)}
+.phone .bar{position:absolute;bottom:4%;left:35%;right:35%;height:3px;border-radius:2px;background:rgba(255,255,255,.7)}
+.phone .lock{position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.35)}
+
+/* 菜单 */
+.menu{position:absolute;background:var(--menu);backdrop-filter:blur(30px);border-radius:9px;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 10px 30px rgba(0,0,0,.22);padding:5px;min-width:210px;z-index:5;font-size:13px}
+.dark .menu{box-shadow:0 0 0 .5px rgba(255,255,255,.15),0 10px 30px rgba(0,0,0,.5)}
+.menu .it{height:22px;padding:0 10px;border-radius:5px;display:flex;align-items:center;gap:8px}
+.menu .it.hl{background:var(--accent);color:#fff}
+.menu .it.hl .k,.menu .it.hl .ic{color:#fff}
+.menu .it .k{margin-left:auto;color:var(--text3);font-size:12px}
+.menu .it .chk{width:12px;display:inline-block;text-align:center}
+.menu .hd{font-size:11px;font-weight:600;color:var(--text3);padding:4px 10px 2px}
+.menu hr{border:0;border-top:.5px solid var(--sep);margin:4px 8px}
+</style>
+</head>
+<body>
+<div class="page">
+  <aside class="side">
+    <h1>控制台 · 单窗口精修</h1>
+    <p class="lead">保持现在「一个控制台 + 各自的镜像窗口」，只打磨控制台本身。第一项是现状还原，方便对照。每套都能切三种状态和深色模式，手机、IP 都是假数据。</p>
+    <div id="picks"></div>
+    <div class="ctrl-h">状态</div>
+    <div class="toggles" id="states">
+      <button data-s="idle">空闲</button><button data-s="mirror">镜像中</button><button data-s="empty">无设备</button>
+    </div>
+    <div class="ctrl-h">外观</div>
+    <div class="toggles" id="themes">
+      <button data-t="light">浅色</button><button data-t="dark">深色</button>
+    </div>
+    <div class="notes" id="notes"></div>
+  </aside>
+  <main class="stage app" id="stage"></main>
+</div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.6"/><path d="M10.5 5.2h3"/></symbol>
+    <symbol id="i-usb" viewBox="0 0 24 24"><path d="M9 3.5h6v5H9z"/><path d="M7.5 8.5h9v4a4.5 4.5 0 0 1-9 0z"/><path d="M12 17v4"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9.2a14 14 0 0 1 19 0"/><path d="M5.6 12.6a9.4 9.4 0 0 1 12.8 0"/><path d="M8.8 16a4.8 4.8 0 0 1 6.4 0"/><circle cx="12" cy="19.3" r=".9" fill="currentColor"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/></symbol>
+    <symbol id="i-recent" viewBox="0 0 24 24"><rect x="5" y="8" width="11" height="11" rx="2"/><path d="M8.5 5h8.5a2 2 0 0 1 2 2v8.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5"/><circle cx="12" cy="12" r="6.6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-moreC" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r=".9" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-reload" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.6" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-window" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9h17"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r=".6" fill="currentColor"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M7 10l5-5 5 5M7 14l5 5 5-5"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9.5 6l6 6-6 6"/></symbol>
+    <symbol id="i-cable" viewBox="0 0 48 48"><rect x="15" y="4" width="18" height="34" rx="4"/><path d="M21 8h6"/><path d="M24 38v6"/></symbol>
+    <symbol id="i-qr" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 14h2M14 18h2M18 18h2v2"/></symbol>
+    <symbol id="i-quality" viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="M8 15V9l3 3 3-3v6"/></symbol>
+    <symbol id="i-mirror" viewBox="0 0 24 24"><rect x="2.5" y="5" width="13" height="10" rx="1.8"/><rect x="16" y="8" width="5.5" height="11" rx="1.4"/><path d="M6 19h6"/></symbol>
+  </defs>
+</svg>
+
+<style>
+.cb{width:14px;height:14px;border-radius:4px;background:var(--accent);display:inline-grid;place-items:center;flex:none}
+.cb svg{width:10px;height:10px;stroke:#fff;stroke-width:2.6;fill:none}
+.joined{display:inline-flex;border-radius:6px;box-shadow:var(--ctl-shadow);background:var(--ctl);overflow:hidden}
+.joined span{width:30px;height:22px;display:grid;place-items:center;color:var(--text)}
+.joined span+span{border-left:.5px solid var(--sep)}
+.joined.sm span{width:26px;height:19px}
+.badge{font-size:10.5px;height:17px;line-height:17px;padding:0 6px;border-radius:4px;background:var(--chip);color:var(--text2);white-space:nowrap}
+.badge.own{background:rgba(10,124,255,.12);color:var(--accent)}
+.hint-on{outline:2px dashed rgba(255,149,0,.9);outline-offset:3px;border-radius:6px}
+.legend{font-size:11px;color:#b26a00;margin-top:4px}
+.thumbwrap{position:relative;cursor:pointer}
+.thumbwrap .ov{position:absolute;inset:0;border-radius:12px;display:grid;place-items:center;background:rgba(0,0,0,.35);color:#fff;font-size:10px;font-weight:600;opacity:0;transition:.15s}
+.thumbwrap:hover .ov{opacity:1}
+.kpi{font-variant-numeric:tabular-nums}
+.toolbar-seg{position:absolute;left:50%;transform:translateX(-50%);top:11px}
+.speedtip{position:absolute;top:-24px;transform:translateX(-50%);background:var(--text);color:var(--win);font-size:10.5px;padding:2px 6px;border-radius:5px;white-space:nowrap}
+.banner{display:flex;gap:8px;align-items:center;padding:8px 12px;border-radius:8px;font-size:12px;background:rgba(47,185,79,.1);color:var(--text);margin-top:8px}
+</style>
+<script>
+const check = `<span class="cb"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>`;
+const DEV2 = [
+  {name:'ANP AN00', t:'usb', id:'A94VUT2C28001694', own:true},
+  {name:'Pixel 8', t:'wifi', id:'192.168.1.23:5555', own:false},
+];
+const devs = s => s==='empty' ? [] : DEV2.map((d,i)=>({...d, on: s==='mirror' && i===0}));
+const emptyBlock = (big) => `<div style="padding:${big?'34px':'22px'} 20px;text-align:center">
+    <div class="faint">${ic('cable','xl')}</div>
+    <div style="font-weight:600;margin-top:8px;font-size:${big?15:13}px">还没有连接手机</div>
+    <div class="muted" style="font-size:12px;margin-top:5px;line-height:1.6">用数据线连上安卓手机，并在「开发者选项」里打开「USB 调试」。<br>第一次连接时，手机上会弹窗问是否允许调试，点「允许」。</div>
+  </div>`;
+
+/* ============ 现状（照着现在的 SwiftUI 还原） ============ */
+function NOW(s){
+  const ds = devs(s);
+  const row = d => `<div style="padding:0 12px">
+      <div style="display:flex;align-items:center;gap:12px;height:56px">
+        <span style="width:28px;display:grid;place-items:center">${ic('phone','l')}</span>
+        <div style="flex:1;min-width:0"><div style="font-weight:500">${d.name}</div>
+          <div class="sub">${ic(d.t,'s')}${d.t==='usb'?'USB':'WiFi'} · ${d.id}</div></div>
+        ${d.on?`<span style="font-size:11px;color:var(--green)">镜像中</span><span class="btn">显示</span><span class="btn">断开</span>`:`<span class="btn p">开始镜像</span>`}
+        <span class="faint">${ic('more')}</span>
+      </div>
+      ${d.on?`<div style="padding:0 0 12px 40px;display:flex;flex-direction:column;gap:8px;font-size:11px">
+        <div style="display:flex;gap:6px;align-items:center"><span class="btn sm">${ic('back','s')}返回</span><span class="btn sm">${ic('home','s')}主页</span><span class="btn sm">${ic('recent','s')}多任务</span><span style="flex:1"></span><span class="btn sm">重新连接</span></div>
+        <div style="display:flex;gap:6px;align-items:center"><span class="muted">清晰度</span>${seg(['流畅','平衡','清晰'],'平衡',true)}<span style="flex:1"></span><span class="muted">编码</span>${pop('H.265',true)}</div>
+      </div>`:''}
+    </div>`;
+  return `<div class="col"><div class="cap">现在的样子（对照用）</div>
+  <div class="win" style="width:460px">
+    <div class="tb">${lights}<span class="title">控制台</span></div>
+    <div style="padding:6px 20px 20px;display:flex;flex-direction:column;gap:14px">
+      <div style="font-size:15px;font-weight:600">设备</div>
+      ${ds.length?`<div class="group" style="background:var(--win-top)">${ds.map(row).join('<div style="border-top:.5px solid var(--sep);margin-left:52px"></div>')}</div>`:emptyBlock(false)}
+      <div style="border-top:.5px solid var(--sep)"></div>
+      <div><div style="font-size:12px;font-weight:500;margin-bottom:6px">无线连接</div>
+        <div style="display:flex;gap:8px"><span class="field">手机 IP，如 192.168.1.8:5555</span><span class="btn dis">连接</span></div>
+        <div class="foot" style="margin-left:0">手机需开启「无线调试」，或先用 USB 执行过 adb tcpip 5555</div></div>
+      <div style="border-top:.5px solid var(--sep)"></div>
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <div style="font-size:12px;font-weight:500">通用</div>
+        <div style="display:flex;gap:6px;align-items:center">${check}插上 USB 设备时自动开始镜像</div>
+        <div style="display:flex;gap:8px;align-items:center">滚动速度 <span class="faint" style="font-size:10px">慢</span>${slider(.5)}<span class="faint" style="font-size:10px">快</span><span class="btn sm dis">恢复默认</span></div>
+        <div style="display:flex;gap:8px;align-items:center">默认清晰度 ${seg(['流畅','平衡','清晰'],'清晰')}<span style="flex:1"></span>编码 ${pop('H.265')}</div>
+        <div class="foot" style="margin:0">1920p · 60 帧 · 适合 USB 或好的 WiFi。每台手机也可以在上面单独设置，并会被记住；改了之后正在镜像的手机自动重连生效。部分老机型不支持 H.265，连不上时请换 H.264。</div>
+      </div>
+    </div>
+  </div></div>`;
+}
+
+/* 通用设置区（方案 1/2 共用） */
+function generalSection(opts={}){
+  return `
+    <div class="sec-h">通用</div>
+    <div class="group">
+      <div class="row"><span class="lbl">插上 USB 时自动开始镜像</span>${sw(true)}</div>
+      <div class="row" style="min-height:48px"><span class="lbl" style="flex:none;width:118px">滚动速度<small>触控板和鼠标滚轮</small></span>
+        <span class="faint" style="font-size:11px">慢</span>
+        <span style="position:relative;flex:1;display:flex">${slider(.625)}<span class="speedtip" style="left:calc(10px + (100% - 20px) * .625)">1.4×</span></span>
+        <span class="faint" style="font-size:11px">快</span>
+        <span class="btn plain ico" title="恢复默认" style="width:20px;color:var(--text2)">${ic('reload','s')}</span></div>
+    </div>
+    <div class="sec-h">默认画质 <span class="faint" style="font-weight:400;font-size:11px;margin-left:6px">新手机都用这个</span></div>
+    <div class="group">
+      <div class="row" style="min-height:48px"><span class="lbl">清晰度<small class="kpi">1920p · 60 帧 · 适合 USB 或好的 WiFi</small></span>${seg(['流畅','平衡','清晰'],'清晰')}</div>
+      <div class="row" style="min-height:48px"><span class="lbl">视频编码<small>老机型连不上时，换成 H.264</small></span>${pop('H.265')}</div>
+    </div>
+    <div class="foot">改了之后，正在镜像的手机会自动重连生效。</div>`;
+}
+function wirelessSection(){
+  return `
+    <div class="sec-h">无线连接</div>
+    <div class="group"><div class="row" style="min-height:46px">
+      <span class="tile" style="width:26px;height:26px;border-radius:6px;color:var(--accent)">${ic('wifi','m')}</span>
+      <span class="field">IP 地址和端口，如 192.168.1.8:5555</span><span class="btn dis">连接</span>
+    </div></div>
+    <div class="foot">手机在「开发者选项 › 无线调试」里能看到 IP 和端口。已经用 USB 连着的手机，点 ${ic('more','s')} 选「切换为无线连接」更省事。</div>`;
+}
+
+/* ============ 1 · 原生分组 ============ */
+function V1(s){
+  const ds = devs(s);
+  const row = d => `<div class="row" style="flex-direction:column;align-items:stretch;padding:0;gap:0">
+      <div style="display:flex;align-items:center;gap:10px;padding:9px 12px">
+        <span class="tile ${d.on?'live':''}">${ic('phone','l')}</span>
+        <div style="flex:1;min-width:0"><div class="name">${d.name}</div>
+          <div class="sub">${ic(d.t,'s')}${d.t==='usb'?'USB':'无线'} · ${d.id}</div></div>
+        ${d.on?`<span class="pill"><span class="dot"></span>镜像中</span><span class="btn">显示</span><span class="btn">断开</span>`:`<span class="btn p">开始镜像</span>`}
+        <span class="btn plain ico" style="width:22px">${ic('more')}</span>
+      </div>
+      ${d.on?`<div style="margin-left:56px;border-top:.5px solid var(--sep);padding:9px 12px 11px 0;display:flex;flex-direction:column;gap:9px;font-size:12px">
+        <div style="display:flex;align-items:center;gap:8px"><span class="muted" style="width:56px">手机按键</span>
+          <span class="joined sm"><span title="返回">${ic('back','s')}</span><span title="主页">${ic('home','s')}</span><span title="多任务">${ic('recent','s')}</span></span>
+          <span style="flex:1"></span><span class="btn sm">${ic('reload','s')}重新连接</span></div>
+        <div style="display:flex;align-items:center;gap:8px"><span class="muted" style="width:56px">画质</span>
+          ${seg(['流畅','平衡','清晰'],'平衡',true)}${pop('H.265',true)}<span style="flex:1"></span>
+          <span class="badge ${d.own?'own':''}">${d.own?'单独设置 · 已记住':'跟随默认'}</span></div>
+      </div>`:''}
+    </div>`;
+  return `<div class="col"><div class="cap">结构、内容都和现在一样，只重做排版</div>
+  <div class="win" style="width:500px">
+    <div class="tb">${lights}<span class="title">控制台</span></div>
+    <div style="padding:2px 20px 22px">
+      <div class="sec-h">设备 ${ds.length?`<span class="faint" style="font-weight:400;margin-left:6px;font-size:11px">${ds.length} 台</span>`:''}</div>
+      <div class="group">${ds.length?ds.map(row).join(''):emptyBlock(false)}</div>
+      ${wirelessSection()}
+      ${generalSection()}
+    </div>
+  </div></div>`;
+}
+
+/* ============ 2 · 实时缩略图 ============ */
+function V2(s){
+  const ds = devs(s);
+  const row = d => `<div class="row" style="padding:12px;gap:14px;align-items:center;position:relative">
+      <div class="thumbwrap" title="${d.on?'点一下把镜像窗口拿到前面':''}">${phone(44, d.on)}${d.on?`<span class="ov">显示</span>`:''}</div>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;align-items:center;gap:8px"><span style="font-size:14px;font-weight:600">${d.name}</span>
+          ${d.on?`<span class="pill" style="height:18px;font-size:11px"><span class="dot"></span>镜像中</span>`:''}</div>
+        <div class="sub" style="margin-top:3px">${ic(d.t,'s')}${d.t==='usb'?'USB':'无线'} · ${d.id}</div>
+        ${d.on?`<div style="display:flex;align-items:center;gap:6px;margin-top:9px">
+            <span class="joined sm"><span title="返回">${ic('back','s')}</span><span title="主页">${ic('home','s')}</span><span title="多任务">${ic('recent','s')}</span></span>
+            <span class="chip kpi" style="margin-left:4px">${ic('quality','s')}平衡 · 1440p · 45 帧</span>
+          </div>`
+        :`<div class="sub" style="margin-top:6px">${d.t==='usb'?'已连接，可以开始':'上次镜像：昨天 21:40'}</div>`}
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        ${d.on?`<span class="btn">${ic('stop','s')}停止</span>`:`<span class="btn p">${ic('play','s')}开始镜像</span>`}
+        <span class="btn plain ico" data-menu style="width:22px;cursor:pointer;${d.on&&cur.menu?'background:var(--hover)':''}">${ic('more')}</span>
+      </div>
+      ${d.on && cur.menu ? `<div class="menu" style="right:10px;top:44px">
+          <div class="it"><span class="chk"></span>显示镜像窗口<span class="k">⌘1</span></div>
+          <div class="it"><span class="chk"></span>重新连接</div>
+          <hr><div class="hd">这台手机的画质</div>
+          <div class="it"><span class="chk"></span>跟随默认（清晰）</div>
+          <div class="it"><span class="chk"></span>流畅<span class="k">720p · 30 帧</span></div>
+          <div class="it hl"><span class="chk">✓</span>平衡<span class="k">1440p · 45 帧</span></div>
+          <div class="it"><span class="chk"></span>清晰<span class="k">1920p · 60 帧</span></div>
+          <div class="it"><span class="chk"></span>视频编码<span class="k">H.265 ›</span></div>
+          <hr>
+          <div class="it"><span class="chk"></span>切换为无线连接</div>
+          <div class="it"><span class="chk"></span>复制序列号</div>
+        </div>`:''}
+    </div>`;
+  return `<div class="col"><div class="cap">镜像中的手机显示实时小画面，点画面就跳到镜像窗口${s==='mirror'?'（点 ⋯ 看菜单）':''}</div>
+  <div class="win" style="width:520px">
+    <div class="tb">${lights}<span class="title">控制台</span></div>
+    <div style="padding:2px 20px 22px">
+      <div class="sec-h">设备</div>
+      <div class="group">${ds.length?ds.map(row).join(''):emptyBlock(true)}</div>
+      ${wirelessSection()}
+      ${generalSection()}
+    </div>
+  </div></div>`;
+}
+
+/* ============ 3 · 顶部分页 ============ */
+function V3(s){
+  const ds = devs(s);
+  const tabbar = on => `<span class="toolbar-seg">${seg(['设备','设置'],on)}</span>`;
+  const row = d => `<div class="row" style="padding:12px;gap:14px">
+      <div class="thumbwrap">${phone(40, d.on)}${d.on?`<span class="ov">显示</span>`:''}</div>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;align-items:center;gap:8px"><span style="font-size:14px;font-weight:600">${d.name}</span>${d.on?`<span class="pill" style="height:18px;font-size:11px"><span class="dot"></span>镜像中</span>`:''}</div>
+        <div class="sub" style="margin-top:3px">${ic(d.t,'s')}${d.t==='usb'?'USB':'无线'} · ${d.id}</div>
+        ${d.on?`<div style="display:flex;gap:6px;margin-top:9px;align-items:center"><span class="joined sm"><span>${ic('back','s')}</span><span>${ic('home','s')}</span><span>${ic('recent','s')}</span></span>${seg(['流畅','平衡','清晰'],'平衡',true)}</div>`:''}
+      </div>
+      ${d.on?`<span class="btn">停止</span>`:`<span class="btn p">开始镜像</span>`}
+      <span class="btn plain ico" style="width:22px">${ic('more')}</span>
+    </div>`;
+  const devWin = `<div class="col"><div class="cap">「设备」页：只有手机，无线连接收到右上角 +</div>
+    <div class="win" style="width:480px">
+      <div class="tb" style="height:42px">${lights}${tabbar('设备')}<span class="tools"><span class="tbtn" title="无线连接">${ic('plus')}</span></span></div>
+      <div style="padding:6px 20px 22px">
+        <div class="group">${ds.length?ds.map(row).join(''):emptyBlock(true)}</div>
+        <div class="foot" style="text-align:center;margin-top:10px">右键镜像画面是「返回」，中键是「主页」</div>
+      </div>
+    </div></div>`;
+  const setWin = `<div class="col"><div class="cap">「设置」页：同一个窗口，点顶部切换</div>
+    <div class="win" style="width:480px">
+      <div class="tb" style="height:42px">${lights}${tabbar('设置')}</div>
+      <div style="padding:0 20px 22px">
+        ${generalSection()}
+        <div style="text-align:center;margin-top:22px;font-size:11px" class="faint">Porthole 1.0 · <a class="link" href="#">GitHub</a> · <a class="link" href="#">检查更新</a></div>
+      </div>
+    </div></div>`;
+  return devWin + setWin;
+}
+
+const DESIGNS = {
+  NOW:{title:'现状', tag:'对照', short:'照着现在的代码还原，方便对比。', render:NOW,
+    notes:`<h3>主要问题</h3><ul>
+      <li><b>层级乱</b>：「设备」15 号字，「无线连接」「通用」12 号字，分隔线又把三块切得一样重</li>
+      <li><b>手机那行和默认设置长得一模一样</b>：都是「清晰度 + 编码」，看不出哪个是这台手机、哪个是默认（截图里一个「平衡」一个「清晰」）</li>
+      <li><b>控件风格混搭</b>：勾选框、滑块、分段、下拉、小按钮挤在一起，没有对齐线</li>
+      <li><b>镜像中那行三层按钮</b>，返回/主页/多任务带文字，抢了「显示 / 断开」的风头</li>
+      <li><b>说明文字太长、太技术</b>：两行灰字、adb tcpip 5555</li>
+      <li>「恢复默认」一直占位置；状态「镜像中」只是一行小绿字</li></ul>`},
+  V1:{title:'1 · 原生分组', tag:'改动小', short:'内容一样都不少，换成系统设置的分组样式，每样东西对齐、分清主次。', render:V1,
+    notes:`<h3>改了什么</h3><ul>
+      <li>三块统一用圆角分组 + 同一种小标题，对齐到同一条线</li>
+      <li>设置改成「左边说明、右边控件」，说明缩成一行小字放在名字下面</li>
+      <li>勾选框换成开关；「恢复默认」变成滑块旁的小 ↺，只在改过时出现</li>
+      <li>拖滑块时浮出倍率（1.4×），知道调了多少</li>
+      <li>手机行：「镜像中」变成绿色胶囊；导航键合成一个图标按钮组</li>
+      <li>手机的画质旁边标明 <span class="tag">单独设置 · 已记住</span> 或「跟随默认」，和下面的默认画质分得清</li></ul>
+      <h3>实现</h3><ul><li>SwiftUI 自带的 <code>Form</code> + <code>.formStyle(.grouped)</code> 就是这个样子，改动集中在 ConsoleWindowController.swift 一个文件</li></ul>`},
+  V2:{title:'2 · 实时缩略图', tag:'推荐', short:'在 1 的基础上，手机行显示实时小画面；低频操作收进 ⋯ 菜单。', render:V2,
+    notes:`<h3>改了什么</h3><ul>
+      <li>镜像中的手机显示<b>实时缩略画面</b>（每秒刷新一两次），鼠标移上去点一下就跳到它的镜像窗口</li>
+      <li>没在镜像的手机显示灰色机身，一眼分清</li>
+      <li>手机行只留一个主按钮（开始 / 停止）；显示、重连、这台的画质、切换无线、复制序列号都在 ⋯ 里</li>
+      <li>当前画质用一个小标签显示「平衡 · 1440p · 45 帧」</li>
+      <li>无线连接、通用、默认画质同方案 1</li></ul>
+      <h3>代价</h3><ul><li>缩略图要从解码出的画面里定时截一帧，多半天工作量；CPU 影响很小</li><li>这台手机的画质要点 ⋯ 才能改，多一步</li></ul>`},
+  V3:{title:'3 · 顶部分页', tag:'改动中', short:'还是一个窗口，顶部「设备 / 设置」切换；设备页很短，设置页单独一页。', render:V3,
+    notes:`<h3>改了什么</h3><ul>
+      <li>窗口顶部一个分段切换，平时停在「设备」，窗口很小</li>
+      <li>无线连接变成右上角的 +</li>
+      <li>设置页加上版本号、GitHub、检查更新</li></ul>
+      <h3>代价</h3><ul><li>改设置要多点一下</li><li>镜像窗口的 ⚙️ 要决定跳到哪一页</li></ul>`},
+};
+</script>
+
+<script>
+const ic = (n, c='') => `<svg class="ic ${c}"><use href="#i-${n}"/></svg>`;
+const chev = `<span class="chev"><svg viewBox="0 0 24 24"><path d="M7 10l5-5 5 5M7 14l5 5 5-5"/></svg></span>`;
+const pop = (t, sm) => `<span class="pop ${sm?'sm':''}">${t}${chev}</span>`;
+const seg = (arr, on, sm) => `<span class="seg ${sm?'sm':''}">${arr.map(a=>`<span class="${a===on?'on':''}">${a}</span>`).join('')}</span>`;
+const sw = (on, sm) => `<span class="sw ${on?'':'off'} ${sm?'sm':''}"></span>`;
+const slider = (pos=.5) => `<span class="slider"><span class="t"></span><span class="f" style="width:${pos*100}%"></span><span class="ticks">${'<i></i>'.repeat(9)}</span><span class="k" style="left:calc(10px + (100% - 20px) * ${pos})"></span></span>`;
+const lights = `<span class="lights"><i></i><i></i><i></i></span>`;
+function phone(w, live){
+  const h = Math.round(w*2.05);
+  const fs = Math.round(w*0.2);
+  return `<div class="phone ${live?'live':''}" style="width:${w}px;height:${h}px;border-radius:${Math.round(w*.16)}px">
+    <div class="scr" style="border-radius:${Math.round(w*.13)}px">
+      ${live ? `<div class="clock" style="font-size:${fs}px">9:41</div><div class="apps">${'<i></i>'.repeat(8)}</div><div class="bar"></div>`
+             : `<div class="lock">${ic('phone', w>80?'xl':'l')}</div>`}
+    </div></div>`;
+}
+
+const DEV = [
+  {name:'ANP AN00', model:'荣耀', t:'usb', id:'A94VUT2C28001694'},
+  {name:'Pixel 8', model:'Google', t:'wifi', id:'192.168.1.23:5555'},
+];
+const devices = s => s==='empty' ? [] : DEV.map((d,i)=>({...d, on: s==='mirror' && i===0}));
+const tlabel = d => d.t==='usb' ? 'USB' : '无线';
+
+let cur = {d:'NOW', s:'mirror', t:'light', menu:false};
+function draw(){
+  document.getElementById('picks').innerHTML = Object.entries(DESIGNS).map(([k,v]) =>
+    `<button class="pick ${cur.d===k?'on':''}" data-d="${k}"><b>${v.title} <span class="tag ${v.tag==='推荐'?'':'size'}">${v.tag}</span></b><span>${v.short}</span></button>`).join('');
+  document.querySelectorAll('#states button').forEach(b=>b.classList.toggle('on', b.dataset.s===cur.s));
+  document.querySelectorAll('#themes button').forEach(b=>b.classList.toggle('on', b.dataset.t===cur.t));
+  const st = document.getElementById('stage');
+  st.className = 'stage app ' + cur.t;
+  st.innerHTML = DESIGNS[cur.d].render(cur.s);
+  document.getElementById('notes').innerHTML = DESIGNS[cur.d].notes;
+  location.hash = `${cur.d}-${cur.s}-${cur.t}`;
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('[data-menu]')) { cur.menu = !cur.menu; draw(); return; }
+  if (cur.menu && !e.target.closest('.menu')) { cur.menu = false; draw(); }
+  const p = e.target.closest('[data-d]'); if (p) { cur.d = p.dataset.d; draw(); }
+  const s = e.target.closest('[data-s]'); if (s) { cur.s = s.dataset.s; draw(); }
+  const t = e.target.closest('[data-t]'); if (t) { cur.t = t.dataset.t; draw(); }
+});
+const h = location.hash.slice(1).split('-');
+if (DESIGNS[h[0]]) cur = {d:h[0], s:h[1]||'mirror', t:h[2]||'light', menu:false};
+draw();
+</script>
+</body>
+</html>

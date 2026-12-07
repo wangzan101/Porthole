@@ -54,9 +54,20 @@ final class ConsoleWindowController: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// 窗口被关、被挡、最小化时停掉缩略图刷新。
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        updateVisibility()
+    }
+
+    private func updateVisibility() {
+        let visible = window.map { $0.isVisible && $0.occlusionState.contains(.visible) } ?? false
+        if model.consoleVisible != visible { model.consoleVisible = visible }
+    }
+
     func showConsole() {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        updateVisibility()
     }
 
     /// 打开控制台并突出显示某台手机那一行（镜像窗口点 ⚙️）。
@@ -73,329 +84,222 @@ struct ConsoleView: View {
     @Bindable var model: HubModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("设备").font(.headline)
-            deviceSection
-            Divider()
-            wirelessSection
-            Divider()
-            GeneralSettingsSection(model: model)
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: "设备", note: model.entries.isEmpty ? nil : "\(model.entries.count) 台")
+            deviceGroup
+            noticeBanner
+
+            SectionHeader(title: "无线连接").padding(.top, 18)
+            wirelessGroup
+
+            SectionHeader(title: "通用").padding(.top, 18)
+            GeneralGroup(model: model)
+
+            SectionHeader(title: "默认画质", note: "新手机都用这个").padding(.top, 18)
+            DefaultQualityGroup(model: model)
+            Text("改了之后，正在镜像的手机会自动重连生效。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 6)
+                .padding(.leading, 4)
         }
         .padding(20)
-        .frame(width: 460)
+        .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// 列表高度按各行高度相加，超过上限开始滚动，窗口不会无限长高。
+    /// 每行固定高，列表高度 = 行数 × 行高（加分隔线），超过上限开始滚动，窗口不会无限长高。
     private var listHeight: CGFloat {
-        let rows = model.entries.map { DeviceRow.height(mirroring: model.isMirroring($0.device.serial)) }
-        let total = rows.reduce(0, +) + CGFloat(max(0, rows.count - 1))
-        return min(total, 400)
+        let n = CGFloat(model.entries.count)
+        return min(n * DeviceRow.height + max(0, n - 1), 400)
     }
 
     @ViewBuilder
-    private var deviceSection: some View {
+    private var deviceGroup: some View {
         if !model.hasLoaded {
-            HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
-                .frame(minHeight: 120)
-        } else if model.entries.isEmpty {
-            VStack(spacing: 8) {
-                Image(systemName: "cable.connector")
-                    .font(.system(size: 30))
-                    .foregroundStyle(.secondary)
-                Text("未检测到设备").font(.body.weight(.medium))
-                Text("用 USB 线连接安卓手机，并在「开发者选项」里打开「USB 调试」")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
+            SettingsGroup {
+                HStack { Spacer(); ProgressView().controlSize(.small); Spacer() }
+                    .frame(height: DeviceRow.height)
             }
-            .frame(maxWidth: .infinity, minHeight: 120)
+        } else if model.entries.isEmpty {
+            SettingsGroup {
+                VStack(spacing: 6) {
+                    Image(systemName: "cable.connector")
+                        .font(.system(size: 26))
+                        .foregroundStyle(.secondary)
+                    Text("未检测到设备").font(.body.weight(.medium))
+                    Text("用 USB 线连接安卓手机，并在「开发者选项」里打开「USB 调试」")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 130)
+            }
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
                         ForEach(Array(model.entries.enumerated()), id: \.element.id) { index, entry in
-                            if index > 0 { Divider().padding(.leading, 52) }
-                            DeviceRow(entry: entry, model: model)
-                                .frame(height: DeviceRow.height(mirroring: model.isMirroring(entry.device.serial)))
-                                .id(entry.id)
+                            if index > 0 { Divider().padding(.leading, 68) }
+                            DeviceRow(entry: entry, model: model).id(entry.id)
                         }
                     }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: listHeight)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
-                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+                .groupChrome()
                 .onChange(of: model.highlightedSerial) {
                     guard let serial = model.highlightedSerial else { return }
                     withAnimation { proxy.scrollTo(serial, anchor: .center) }
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private var noticeBanner: some View {
         if let notice = model.notice {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            let tint: Color = notice.isError ? .orange : .green
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .foregroundStyle(notice.isError ? .orange : .green)
+                    .foregroundStyle(tint)
                 Text(notice.text).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 Button { model.dismissNotice() } label: { Image(systemName: "xmark") }
                     .buttonStyle(.borderless)
+                    .help("关闭")
             }
             .font(.caption)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.top, 8)
         }
     }
 
-    private var wirelessSection: some View {
+    private var wirelessGroup: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("无线连接").font(.subheadline.weight(.medium))
-            HStack {
-                TextField("手机 IP，如 192.168.1.8:5555", text: $model.manualHost)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { Task { await model.connectManual() } }
-                    .disabled(model.manualBusy)
-                if model.manualBusy {
-                    ProgressView().controlSize(.small)
+            SettingsGroup {
+                HStack(spacing: 8) {
+                    Image(systemName: "wifi").foregroundStyle(.secondary)
+                    TextField("IP 地址和端口，如 192.168.1.8:5555", text: $model.manualHost)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { Task { await model.connectManual() } }
+                        .disabled(model.manualBusy)
+                    if model.manualBusy {
+                        ProgressView().controlSize(.small)
+                    }
+                    Button("连接") { Task { await model.connectManual() } }
+                        .disabled(model.manualBusy || model.manualHost.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                Button("连接") { Task { await model.connectManual() } }
-                    .disabled(model.manualBusy || model.manualHost.trimmingCharacters(in: .whitespaces).isEmpty)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
             }
-            if let err = model.manualError {
-                Text(err).font(.caption).foregroundStyle(.red)
-            } else {
-                Text("手机需开启「无线调试」，或先用 USB 执行过 adb tcpip 5555")
-                    .font(.caption).foregroundStyle(.secondary)
+            Group {
+                if let err = model.manualError {
+                    Text(err).foregroundStyle(.red)
+                } else {
+                    Text("手机在「开发者选项 › 无线调试」里能看到 IP 和端口。已经用 USB 连着的手机，点 ⋯ 选「切换为无线连接」更省事。")
+                        .foregroundStyle(.secondary)
+                }
             }
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 4)
         }
     }
 }
 
-/// 通用设置：自动镜像 + 滚动速度 + 默认清晰度 / 编码（没单独设置过的手机都用它）。
-private struct GeneralSettingsSection: View {
+/// 通用：自动镜像 + 滚动速度。
+private struct GeneralGroup: View {
     @Bindable var model: HubModel
+    @State private var dragging = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("通用").font(.subheadline.weight(.medium))
-            Toggle("插上 USB 设备时自动开始镜像", isOn: $model.autoMirrorUsb)
-            HStack(spacing: 8) {
-                Text("滚动速度")
-                Slider(value: $model.scrollSpeed, in: ScrollSpeed.range, step: ScrollSpeed.step) {
-                    Text("滚动速度")
-                } minimumValueLabel: {
-                    Text("慢").font(.caption).foregroundStyle(.secondary)
-                } maximumValueLabel: {
-                    Text("快").font(.caption).foregroundStyle(.secondary)
-                }
-                .labelsHidden()
-                Button("恢复默认") { model.scrollSpeed = ScrollSpeed.defaultPosition }
+        SettingsGroup {
+            GroupRow(title: "插上 USB 时自动开始镜像") {
+                Toggle("插上 USB 时自动开始镜像", isOn: $model.autoMirrorUsb)
+                    .toggleStyle(.switch)
                     .controlSize(.small)
-                    .disabled(model.scrollSpeed == ScrollSpeed.defaultPosition)
+                    .labelsHidden()
             }
-            HStack(spacing: 8) {
-                Text("默认清晰度")
-                PresetPicker(preset: Binding(
-                    get: { VideoPreset.matching(model.defaultConfig) },
-                    set: { model.setDefaultConfig($0.config(codec: model.defaultConfig.codec)) }))
-                Spacer(minLength: 8)
-                Text("编码")
-                CodecPicker(codec: Binding(
-                    get: { model.defaultConfig.codec },
-                    set: { model.setDefaultConfig(VideoPreset.matching(model.defaultConfig).config(codec: $0)) }))
+            GroupRow(title: "滚动速度", subtitle: "触控板和鼠标滚轮") {
+                HStack(spacing: 6) {
+                    Text("慢").font(.caption).foregroundStyle(.secondary)
+                    slider
+                    Text("快").font(.caption).foregroundStyle(.secondary)
+                    Button { model.scrollSpeed = ScrollSpeed.defaultPosition } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("恢复默认")
+                    .opacity(isDefault ? 0 : 1)
+                    .disabled(isDefault)
+                }
             }
-            Text("\(VideoPreset.matching(model.defaultConfig).summary)。每台手机也可以在上面单独设置，并会被记住；改了之后正在镜像的手机自动重连生效。部分老机型不支持 H.265，连不上时请换 H.264。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
-}
 
-private struct PresetPicker: View {
-    @Binding var preset: VideoPreset
+    private var isDefault: Bool { model.scrollSpeed == ScrollSpeed.defaultPosition }
 
-    var body: some View {
-        Picker("清晰度", selection: $preset) {
-            ForEach(VideoPreset.allCases) { p in Text(p.title).tag(p) }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-    }
-}
-
-private struct CodecPicker: View {
-    @Binding var codec: String
-
-    var body: some View {
-        Picker("编码", selection: $codec) {
-            Text("H.265").tag("h265")
-            Text("H.264").tag("h264")
+    /// 拖动时在滑块圆点上方浮出当前倍率。
+    private var slider: some View {
+        Slider(value: $model.scrollSpeed, in: ScrollSpeed.range, step: ScrollSpeed.step) { editing in
+            dragging = editing
         }
         .labelsHidden()
-        .fixedSize()
+        .frame(width: 170)
+        .overlay(alignment: .topLeading) {
+            if dragging {
+                GeometryReader { geo in
+                    let range = ScrollSpeed.range
+                    let fraction = (model.scrollSpeed - range.lowerBound) / (range.upperBound - range.lowerBound)
+                    let knob: CGFloat = 20
+                    Text(ScrollSpeed.multiplierLabel(for: model.scrollSpeed))
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.regularMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(.separator, lineWidth: 0.5))
+                        .fixedSize()
+                        .position(x: knob / 2 + CGFloat(fraction) * (geo.size.width - knob), y: -10)
+                }
+                .allowsHitTesting(false)
+            }
+        }
     }
 }
 
-private struct DeviceRow: View {
-    static let headerHeight: CGFloat = 56
-    /// 镜像中多出来的两行（导航键 + 画质设置）。
-    static let controlsHeight: CGFloat = 66
-
-    static func height(mirroring: Bool) -> CGFloat {
-        mirroring ? headerHeight + controlsHeight : headerHeight
-    }
-
-    let entry: DeviceEntry
+/// 默认画质：清晰度分段 + 参数摘要；视频编码。
+private struct DefaultQualityGroup: View {
     let model: HubModel
 
-    private var device: Device { entry.device }
-    private var state: ConnectionState? { model.sessionStates[device.serial] }
-    private var isHighlighted: Bool { model.highlightedSerial == device.serial }
+    private var preset: VideoPreset { VideoPreset.matching(model.defaultConfig) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header.frame(height: Self.headerHeight)
-            if state != nil {
-                controls
-                    .padding(.leading, 52)
-                    .padding(.trailing, 12)
-                    .frame(height: Self.controlsHeight, alignment: .top)
-            }
-        }
-        .background(isHighlighted ? Color.accentColor.opacity(0.15) : .clear)
-        .animation(.easeInOut(duration: 0.3), value: isHighlighted)
-        .contentShape(Rectangle())
-        .contextMenu { moreMenu }
-    }
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            Image(systemName: device.transport == .emulator ? "desktopcomputer" : "iphone")
-                .font(.system(size: 22))
-                .foregroundStyle(device.isOnline ? .primary : .tertiary)
-                .frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(device.displayName)
-                    .font(.body.weight(.medium))
-                    .lineLimit(1)
-                if let hint = device.unavailableHint {
-                    Label(hint, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                } else {
-                    HStack(spacing: 4) {
-                        Image(systemName: transportIcon).imageScale(.small)
-                        Text(subtitle).lineLimit(1).truncationMode(.middle)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        SettingsGroup {
+            GroupRow(title: "清晰度", subtitle: preset.summary) {
+                Picker("清晰度", selection: Binding(
+                    get: { preset },
+                    set: { model.setDefaultConfig($0.config(codec: model.defaultConfig.codec)) })) {
+                    ForEach(VideoPreset.allCases) { p in Text(p.title).tag(p) }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
             }
-            Spacer(minLength: 8)
-            trailing
-        }
-        .padding(.horizontal, 12)
-    }
-
-    /// 镜像中：导航键 + 重连；这台手机自己的清晰度 / 编码。
-    private var controls: some View {
-        let serial = device.serial
-        let key = model.settingsKey(for: serial)
-        let streaming = state == .streaming
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                navButton("返回", "chevron.backward", KeycodeMap.back).disabled(!streaming)
-                navButton("主页", "circle", KeycodeMap.home).disabled(!streaming)
-                navButton("多任务", "square.on.square", KeycodeMap.appSwitch).disabled(!streaming)
-                Spacer(minLength: 8)
-                Button("重新连接") { model.onReconnect?(serial) }
+            GroupRow(title: "视频编码", subtitle: "老机型连不上时，换成 H.264") {
+                Picker("视频编码", selection: Binding(
+                    get: { model.defaultConfig.codec },
+                    set: { model.setDefaultConfig(preset.config(codec: $0)) })) {
+                    Text("H.265").tag("h265")
+                    Text("H.264").tag("h264")
+                }
+                .labelsHidden()
+                .fixedSize()
             }
-            HStack(spacing: 8) {
-                Text("清晰度").foregroundStyle(.secondary)
-                PresetPicker(preset: Binding(
-                    get: { VideoPreset.matching(model.config(forKey: key)) },
-                    set: { model.setConfig($0.config(codec: model.config(forKey: key).codec), forKey: key) }))
-                Spacer(minLength: 8)
-                Text("编码").foregroundStyle(.secondary)
-                CodecPicker(codec: Binding(
-                    get: { model.config(forKey: key).codec },
-                    set: { model.setConfig(VideoPreset.matching(model.config(forKey: key)).config(codec: $0), forKey: key) }))
-            }
-            .help(model.hasOwnConfig(key) ? "这台手机的设置（已记住）" : "当前跟随默认设置，修改后单独记住")
-        }
-        .controlSize(.small)
-        .font(.caption)
-    }
-
-    private func navButton(_ title: String, _ symbol: String, _ keycode: UInt32) -> some View {
-        Button { model.onNavKey?(device.serial, keycode) } label: {
-            Label(title, systemImage: symbol)
-        }
-        .help(title)
-    }
-
-    private var subtitle: String {
-        var s = "\(device.transportLabel) · \(device.serial)"
-        if entry.twin != nil { s = "USB + WiFi · \(device.serial)" }
-        return s
-    }
-
-    private var transportIcon: String {
-        if entry.twin != nil { return "cable.connector" }
-        switch device.transport {
-        case .usb: return "cable.connector"
-        case .wifi: return "wifi"
-        case .emulator: return "desktopcomputer"
-        }
-    }
-
-    @ViewBuilder
-    private var trailing: some View {
-        HStack(spacing: 8) {
-            if model.switchingToWifi.contains(device.serial) {
-                ProgressView().controlSize(.small)
-                Text("切换无线…").font(.caption).foregroundStyle(.secondary)
-            }
-            if let state {
-                Text(state.shortLabel)
-                    .font(.caption)
-                    .foregroundStyle(state == .streaming ? .green : (state.isBusy ? .secondary : .orange))
-                Button("显示") { model.onShowMirror?(device.serial) }
-                Button("断开") { model.onDisconnect?(device.serial) }
-            } else if device.isOnline {
-                Button("开始镜像") { model.onConnect?(device) }
-                    .buttonStyle(.borderedProminent)
-            }
-            if hasMoreMenu {
-                Menu { moreMenu } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-            }
-        }
-    }
-
-    private var hasMoreMenu: Bool {
-        device.isOnline && (device.isUsb || device.isWifi)
-    }
-
-    @ViewBuilder
-    private var moreMenu: some View {
-        if device.isOnline && device.isUsb && entry.twin == nil {
-            Button("切换为无线连接") { Task { await model.switchToWifi(device) } }
-                .disabled(model.switchingToWifi.contains(device.serial))
-        }
-        if let twin = entry.twin {
-            Button("通过 WiFi 镜像") { model.onConnect?(twin) }
-            Button("断开 WiFi 连接") { model.disconnectWifi(twin.serial) }
-        }
-        if device.isWifi {
-            Button("断开 WiFi 连接") { model.disconnectWifi(device.serial) }
-        }
-        Button("复制序列号") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(device.serial, forType: .string)
         }
     }
 }

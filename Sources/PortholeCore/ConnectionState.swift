@@ -17,6 +17,11 @@ public enum ConnectionStep: Equatable, Sendable {
     }
 }
 
+/// 状态在界面上的色调：进行中（绿）、处理中（灰）、要用户留意（橙）。
+public enum StatusTone: Sendable {
+    case active, busy, warning
+}
+
 /// 一个镜像会话的连接状态。
 public enum ConnectionState: Equatable, Sendable {
     /// 正在连接（首次）。
@@ -59,6 +64,15 @@ public enum ConnectionState: Equatable, Sendable {
         switch self {
         case .connecting, .reconnecting, .waitingForDevice: return true
         default: return false
+        }
+    }
+
+    /// 控制台状态胶囊的色调。
+    public var tone: StatusTone {
+        switch self {
+        case .streaming: return .active
+        case .waitingForDevice, .failed: return .warning
+        case .connecting, .reconnecting, .stopped: return .busy
         }
     }
 

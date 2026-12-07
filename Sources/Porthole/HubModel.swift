@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Observation
 import PortholeCore
@@ -39,6 +40,10 @@ final class HubModel {
     var scrollSpeed = AppPreferences.scrollSpeed {
         didSet { AppPreferences.scrollSpeed = scrollSpeed }
     }
+    /// 镜像中手机的实时缩略图（serial → 图）；只在控制台可见时刷新，会话结束即移除。
+    var thumbnails: [String: CGImage] = [:]
+    /// 控制台窗口是否可见（看不见时不刷新缩略图）。
+    var consoleVisible = false
     /// 从镜像窗口 ⚙️ 跳过来时要突出显示的那一行（serial），片刻后自动清除。
     private(set) var highlightedSerial: String?
     @ObservationIgnored private var highlightTask: Task<Void, Never>?
@@ -85,9 +90,17 @@ final class HubModel {
     func hasOwnConfig(_ key: String) -> Bool { deviceConfigs[key] != nil }
 
     func setConfig(_ config: VideoConfig, forKey key: String) {
-        guard config != self.config(forKey: key) else { return }
+        let change = DeviceOverrideChange.set(config, current: deviceConfigs[key], default: defaultConfig)
+        guard change != .none else { return }
         deviceConfigs[key] = config
         Settings.save(config, device: key)
+        if change == .saveAndReconnect { onVideoConfigChanged?(key) }
+    }
+
+    /// 删掉这台手机的单独设置，改回跟随默认；正在镜像的会重连生效。
+    func clearConfig(forKey key: String) {
+        guard deviceConfigs.removeValue(forKey: key) != nil else { return }
+        Settings.removeDeviceOverride(key)
         onVideoConfigChanged?(key)
     }
 

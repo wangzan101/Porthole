@@ -29,6 +29,9 @@ final class MirrorSession: @unchecked Sendable {
     /// renderer 本身线程安全（setFrame 加锁），初始化后不变，可在解码线程直接用。
     private let renderer: MetalRenderer
 
+    /// 最新解码帧（任意线程），控制台缩略图用。
+    var latestFrame: CVPixelBuffer? { renderer.latestFrame() }
+
     /// 是否在等第一帧（解码线程与读流线程共用，加锁）。
     private let frameLock = NSLock()
     private var awaitingFirstFrame = true

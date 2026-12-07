@@ -27,6 +27,20 @@ import Testing
         #expect(c.maxFps == "60")
     }
 
+    @Test func pinningPresetEqualToDefaultStillSavesWithoutReconnect() {
+        let balanced = VideoPreset.balanced.config
+        let change = DeviceOverrideChange.set(balanced, current: nil, default: balanced)
+        #expect(change == .saveOnly)
+    }
+
+    @Test func overrideChanges() {
+        let balanced = VideoPreset.balanced.config
+        let sharp = VideoPreset.sharp.config
+        #expect(DeviceOverrideChange.set(sharp, current: nil, default: balanced) == .saveAndReconnect)
+        #expect(DeviceOverrideChange.set(sharp, current: sharp, default: balanced) == .none)
+        #expect(DeviceOverrideChange.set(balanced, current: sharp, default: balanced) == .saveAndReconnect)
+    }
+
     @Test func settingsRoundTrip() {
         let suite = "test_video_config_\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
@@ -81,6 +95,19 @@ import Testing
         Settings.save(VideoPreset.sharp.config, to: defaults)
         #expect(Settings.load(device: "ABC", from: defaults) == own)
         #expect(Settings.load(device: "XYZ", from: defaults) == VideoPreset.sharp.config)
+    }
+
+    @Test func removeOverrideFallsBackToDefault() {
+        let (defaults, suite) = freshDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let def = VideoPreset.sharp.config
+        Settings.save(def, to: defaults)
+        Settings.save(VideoPreset.fluent.config, device: "A", to: defaults)
+        Settings.save(VideoPreset.balanced.config(codec: "h264"), device: "B", to: defaults)
+        Settings.removeDeviceOverride("A", from: defaults)
+        #expect(Settings.load(device: "A", from: defaults) == def)
+        #expect(Settings.loadDeviceOverrides(from: defaults) == ["B": VideoPreset.balanced.config(codec: "h264")])
     }
 
     @Test func devicesAreIndependent() {

@@ -15,6 +15,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var sessions: [String: MirrorSession] = [:]
     /// 最近获得焦点的会话 serial。
     private var focusedSerial: String?
+    /// 控制台可见时每 0.5 秒刷新一次镜像缩略图。
+    private var thumbnailTimer: Timer?
+    private let thumbnailQueue = DispatchQueue(label: "porthole.thumbnail", qos: .utility)
+    /// 每台手机上次做缩略图用的帧：画面没变（手机不发新帧）就不重做。
+    private var thumbnailSources: [String: CVPixelBuffer] = [:]
 
     private var focusedSession: MirrorSession? {
         if let s = sessions.values.first(where: \.isKey) { return s }
@@ -41,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         clipboardMonitor.start()
 
         buildMenu()
+        observeConsoleVisibility()
         hubModel.start()
         consoleWindowController.showConsole()
     }
@@ -72,6 +78,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self, let session, self.sessions[serial] === session else { return }
             self.sessions[serial] = nil
             self.hubModel.sessionStates[serial] = nil
+            self.hubModel.thumbnails[serial] = nil
+            self.thumbnailSources[serial] = nil
             if self.focusedSerial == serial { self.focusedSerial = nil }
             if self.sessions.isEmpty { self.consoleWindowController.showConsole() }
         }
@@ -98,6 +106,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     private func disconnectAll() {
         for s in sessions.values { s.close() }
+    }
+
+    // MARK: - 缩略图
+
+    private func observeConsoleVisibility() {
+        withObservationTracking {
+            updateThumbnailTimer(visible: hubModel.consoleVisible)
+        } onChange: { [weak self] in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.observeConsoleVisibility() } }
+        }
+    }
+
+    private func updateThumbnailTimer(visible: Bool) {
+        if visible {
+            guard thumbnailTimer == nil else { return }
+            refreshThumbnails()
+            thumbnailTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshThumbnails() }
+            }
+        } else {
+            thumbnailTimer?.invalidate()
+            thumbnailTimer = nil
+        }
+    }
+
+    /// 取各会话最新帧，后台缩小成缩略图再回主线程交给控制台。
+    private func refreshThumbnails() {
+        for (serial, session) in sessions where session.state == .streaming {
+            guard let pb = session.latestFrame, pb !== thumbnailSources[serial] else { continue }
+            thumbnailSources[serial] = pb
+            let frame = UncheckedFrame(pb)
+            thumbnailQueue.async { [weak self] in
+                guard let image = ThumbnailMaker.make(frame.buffer, maxHeight: 180) else { return }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.sessions[serial] === session else { return }
+                        self.hubModel.thumbnails[serial] = image
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - 窗口

@@ -15,6 +15,20 @@ public struct VideoConfig: Equatable {
     }
 }
 
+/// 给某台手机设定画质时该做什么。
+public enum DeviceOverrideChange: Equatable {
+    case none              // 和它已有的单独设置一样
+    case saveOnly          // 存成单独设置，但实际画质没变（比如固定成和默认一样的档），不用重连
+    case saveAndReconnect  // 实际画质变了
+
+    /// - Parameters:
+    ///   - current: 这台手机已有的单独设置；nil 表示在跟随默认。
+    public static func set(_ config: VideoConfig, current: VideoConfig?, default defaultConfig: VideoConfig) -> DeviceOverrideChange {
+        if config == current { return .none }
+        return config == (current ?? defaultConfig) ? .saveOnly : .saveAndReconnect
+    }
+}
+
 /// 档位预设：流畅（差 WiFi）/ 平衡（一般 WiFi）/ 清晰（好 WiFi 或 USB）。
 public enum VideoPreset: String, CaseIterable, Sendable, Identifiable {
     case fluent
@@ -38,6 +52,12 @@ public enum VideoPreset: String, CaseIterable, Sendable, Identifiable {
         case .balanced: return "1440p · 45 帧 · 适合一般 WiFi"
         case .sharp: return "1920p · 60 帧 · 适合 USB 或好的 WiFi"
         }
+    }
+
+    /// 参数文案（不带适用场景），控制台小标签用，如「1440p · 45 帧」。
+    public var specs: String {
+        let c = config
+        return "\(c.maxSize)p · \(c.maxFps) 帧"
     }
 
     /// 找出与配置分辨率/码率/帧率一致的档位（忽略编码），找不到默认平衡。
@@ -98,6 +118,13 @@ public enum Settings {
     public static func save(_ config: VideoConfig, device key: String, to defaults: UserDefaults = .standard) {
         var all = defaults.dictionary(forKey: deviceStorageKey) ?? [:]
         all[key] = encode(config)
+        defaults.set(all, forKey: deviceStorageKey)
+    }
+
+    /// 删除某台手机的单独设置，之后它跟随默认设置。
+    public static func removeDeviceOverride(_ key: String, from defaults: UserDefaults = .standard) {
+        var all = defaults.dictionary(forKey: deviceStorageKey) ?? [:]
+        guard all.removeValue(forKey: key) != nil else { return }
         defaults.set(all, forKey: deviceStorageKey)
     }
 

@@ -19,6 +19,11 @@ public enum ScrollSpeed {
         min(range.upperBound, max(range.lowerBound, position))
     }
 
+    /// 倍率文案，拖滑块时浮出，如「1.4×」。
+    public static func multiplierLabel(for position: Double) -> String {
+        String(format: "%.1f×", multiplier(for: position))
+    }
+
     public static func multiplier(for position: Double) -> Double {
         pow(2, clamped(position))
     }

@@ -230,6 +230,7 @@ final class MirrorSession: @unchecked Sendable {
             self?.handleKey(keyCode: keyCode, modifiers: modifiers, isDown: isDown)
         }
         wc.mirrorView.onFlagsChanged = { [weak self] modifiers in self?.handleFlagsChanged(modifiers) }
+        wc.mirrorView.onNavKey = { [weak self] keycode in self?.sendAndroidKey(keycode) }
     }
 
     @MainActor
@@ -278,14 +279,10 @@ final class MirrorSession: @unchecked Sendable {
         send(ControlMessage.scroll(x: x, y: y, width: w, height: h, vscroll: vscroll, hscroll: hscroll))
     }
 
-    /// 把 NSEvent.ModifierFlags 映射为 HID 键盘 modifier 字节。
+    /// 把 NSEvent.ModifierFlags 映射为 HID 键盘 modifier 字节（⌘ 按 Ctrl 发，见 `HidKeymap.modifiers`）。
     private func hidModifiers(from flags: NSEvent.ModifierFlags) -> UInt8 {
-        var mod: UInt8 = 0
-        if flags.contains(.control) { mod |= HidKeymap.modLeftCtrl }
-        if flags.contains(.shift) { mod |= HidKeymap.modLeftShift }
-        if flags.contains(.option) { mod |= HidKeymap.modLeftAlt }
-        if flags.contains(.command) { mod |= HidKeymap.modLeftGui }
-        return mod
+        HidKeymap.modifiers(control: flags.contains(.control), shift: flags.contains(.shift),
+                            option: flags.contains(.option), command: flags.contains(.command))
     }
 
     /// UHID 模式下按键走物理键盘（SOURCE_KEYBOARD），不弹软键盘，英文/数字/中文都可输入。
@@ -293,7 +290,17 @@ final class MirrorSession: @unchecked Sendable {
     private func handleKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isDown: Bool) {
         currentModifiers = hidModifiers(from: modifiers)
         if let usage = HidKeymap.hidUsage(forMacKeyCode: keyCode) {
-            if isDown { hidKeyboard.press(usage) } else { hidKeyboard.release(usage) }
+            if isDown && modifiers.contains(.command) {
+                // 按住 ⌘ 时 macOS 不给窗口发 keyUp，只按下不松开的话手机会一直连发这个键。
+                // 所以 ⌘ 组合键按下就立刻补一次松开；按住不放时系统的自动重复会再发 keyDown，效果一样。
+                hidKeyboard.press(usage)
+                sendKeyboardReport()
+                hidKeyboard.release(usage)
+            } else if isDown {
+                hidKeyboard.press(usage)
+            } else {
+                hidKeyboard.release(usage)
+            }
         }
         sendKeyboardReport()
     }

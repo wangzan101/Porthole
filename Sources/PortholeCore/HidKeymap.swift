@@ -12,6 +12,17 @@ public enum HidKeymap {
     public static let modLeftAlt: UInt8 = 0x04
     public static let modLeftGui: UInt8 = 0x08
 
+    /// Mac 修饰键 → HID modifier 字节。
+    /// ⌘ 按 Ctrl 发：安卓里复制、粘贴、全选、撤销都是 Ctrl 组合，这样 ⌘C / ⌘V / ⌘A / ⌘Z 在手机上
+    /// 和在 Mac 上一样用（发 Meta 的话安卓基本不认）。Mac 的 Control 也发 Ctrl。
+    public static func modifiers(control: Bool, shift: Bool, option: Bool, command: Bool) -> UInt8 {
+        var mod: UInt8 = 0
+        if control || command { mod |= modLeftCtrl }
+        if shift { mod |= modLeftShift }
+        if option { mod |= modLeftAlt }
+        return mod
+    }
+
     /// Mac `NSEvent.keyCode`（kVK_*，ANSI 布局）→ USB HID 键盘 usage。
     /// 修饰键（Shift/Control/Option/Command）返回 nil，由 modifier 字节处理。
     public static func hidUsage(forMacKeyCode code: UInt16) -> UInt8? {

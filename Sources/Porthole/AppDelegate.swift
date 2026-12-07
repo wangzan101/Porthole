@@ -166,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: "退出 \(appName)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
-        // 编辑菜单：让文本框支持 ⌘C/⌘V；镜像窗口里这些项不可用，按键会直接发给手机。
+        // 编辑菜单：让文本框支持 ⌘C/⌘V；镜像窗口里这些项不可用，按键会直接发给手机（⌘ 按 Ctrl 发）。
         let editMenu = addSubmenu(to: mainMenu, title: "编辑")
         editMenu.addItem(NSMenuItem(title: "撤销", action: Selector(("undo:")), keyEquivalent: "z"))
         let redo = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "z")

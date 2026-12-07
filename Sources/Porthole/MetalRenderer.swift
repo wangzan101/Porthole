@@ -5,7 +5,8 @@ import PortholeCore
 
 /// NV12（video-range）Metal 渲染：Y(r8Unorm) + UV(rg8Unorm) 两平面，BT.601 YUV→RGB。
 /// 四边各裁掉 `CoordinateMapper.edgeInset` 像素，去掉 server 缩放取整留下的黑边。
-final class MetalRenderer: NSObject, MTKViewDelegate {
+/// 跨线程约定：`setFrame` 在解码线程调用（帧用锁保护），`view` 只在主线程碰，所以标成 @unchecked Sendable。
+final class MetalRenderer: NSObject, MTKViewDelegate, @unchecked Sendable {
     let device: MTLDevice
     let textureCache: CVMetalTextureCache
     let commandQueue: MTLCommandQueue
@@ -13,6 +14,8 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
 
     private var latestPixelBuffer: CVPixelBuffer?
     private let lock = NSLock()
+    /// 只在主线程读写，用来在新帧到达时请求重画。
+    private weak var view: MTKView?
 
     @MainActor
     init?(view: MTKView) {
@@ -29,15 +32,22 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         view.delegate = self
         view.framebufferOnly = false
         view.colorPixelFormat = .bgra8Unorm
-        view.preferredFramesPerSecond = 120
+        // 按需重画：只在新帧到达（setFrame）或窗口尺寸变化时画，画面静止时不空转。
+        // 之前按屏幕刷新率连续画（最高 120 次/秒），哪怕画面不动也一直重画同一帧，白白耗电。
+        view.isPaused = true
+        view.enableSetNeedsDisplay = true
+        self.view = view
         buildPipeline()
     }
 
-    /// 线程安全地存入最新解码帧。
+    /// 线程安全地存入最新解码帧，并请求重画（多帧赶在同一次刷新前到达时只画最新的一帧）。
     func setFrame(_ pb: CVPixelBuffer) {
         lock.lock()
         latestPixelBuffer = pb
         lock.unlock()
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.view?.needsDisplay = true }
+        }
     }
 
     private func buildPipeline() {
@@ -83,7 +93,10 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         pipeline = try! device.makeRenderPipelineState(descriptor: desc)
     }
 
-    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+    /// 尺寸变了要重画：画面静止时手机不再发新帧，不主动请求的话窗口会一直停在旧尺寸的内容上。
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+        view.needsDisplay = true
+    }
 
     func draw(in view: MTKView) {
         guard let drawable = view.currentDrawable,

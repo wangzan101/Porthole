@@ -17,6 +17,8 @@ final class MirrorView: MTKView {
     var onKey: (@MainActor (UInt16, NSEvent.ModifierFlags, Bool) -> Void)?
     /// 修饰键（Shift/Ctrl/Option/Cmd/CapsLock）状态变化。
     var onFlagsChanged: (@MainActor (NSEvent.ModifierFlags) -> Void)?
+    /// 右键 / 中键：发安卓导航键（AKEYCODE）。
+    var onNavKey: (@MainActor (UInt32) -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -32,6 +34,16 @@ final class MirrorView: MTKView {
 
     override func mouseUp(with event: NSEvent) {
         onTouch?(AMOTION_UP, convert(event.locationInWindow, from: nil))
+    }
+
+    /// 右键 = 返回（触控板双指点按也算右键），跟 scrcpy 的习惯一致。不调 super，不弹右键菜单。
+    override func rightMouseDown(with event: NSEvent) {
+        onNavKey?(KeycodeMap.back)
+    }
+
+    /// 中键 = 主页。
+    override func otherMouseDown(with event: NSEvent) {
+        if event.buttonNumber == 2 { onNavKey?(KeycodeMap.home) }
     }
 
     override func scrollWheel(with event: NSEvent) {

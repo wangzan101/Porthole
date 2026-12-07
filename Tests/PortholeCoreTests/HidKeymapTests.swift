@@ -53,3 +53,24 @@ import Testing
         #expect(HidKeymap.keyboardId == 1)
     }
 }
+
+@Suite struct HidModifierTests {
+    @Test func commandSendsCtrl() {
+        #expect(HidKeymap.modifiers(control: false, shift: false, option: false, command: true) == HidKeymap.modLeftCtrl)
+    }
+
+    @Test func controlSendsCtrl() {
+        #expect(HidKeymap.modifiers(control: true, shift: false, option: false, command: false) == HidKeymap.modLeftCtrl)
+        #expect(HidKeymap.modifiers(control: true, shift: false, option: false, command: true) == HidKeymap.modLeftCtrl)
+    }
+
+    @Test func neverSendsGui() {
+        let all = HidKeymap.modifiers(control: true, shift: true, option: true, command: true)
+        #expect(all == HidKeymap.modLeftCtrl | HidKeymap.modLeftShift | HidKeymap.modLeftAlt)
+        #expect(all & HidKeymap.modLeftGui == 0)
+    }
+
+    @Test func noModifiers() {
+        #expect(HidKeymap.modifiers(control: false, shift: false, option: false, command: false) == 0)
+    }
+}

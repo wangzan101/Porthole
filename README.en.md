@@ -35,8 +35,8 @@ Porthole keeps scrcpy on the phone side and rebuilds the Mac side as a real Mac 
 
 - **Plug in and mirror**: connect a phone over USB and its mirror window opens automatically (can be turned off)
 - **Responsive**: hardware-decoded H.264 / H.265 rendered with Metal, up to 1920 px at 60 fps
-- **Mouse control**: click, drag, scroll wheel and trackpad scrolling, with adjustable scroll speed in the console
-- **Type like a real keyboard**: Porthole appears to the phone as a physical keyboard, so the on-screen keyboard stays hidden
+- **Mouse control**: click, drag, scroll wheel and trackpad scrolling, with adjustable scroll speed in the console; right-click goes Back, middle-click goes Home
+- **Type like a real keyboard**: Porthole appears to the phone as a physical keyboard, so the on-screen keyboard stays hidden; ⌘C / ⌘V and friends work as usual
 - **Two-way clipboard**: copy on the Mac, paste on the phone, and the other way round
 - **Navigation bar**: Back, Home and Recents always at the bottom of the window, plus keyboard shortcuts
 - **Several phones at once**: one window per phone, each independent
@@ -71,7 +71,11 @@ Press <kbd>⌘</kbd><kbd>1</kbd> to open the console, where you can see every de
 
 ## Keyboard shortcuts
 
-While a mirror window is in front, typing goes straight to the phone. These shortcuts act on the most recently used mirror window:
+While a mirror window is in front, typing goes straight to the phone. ⌘C, ⌘V, ⌘X, ⌘A and ⌘Z work on the phone just as on the Mac (Porthole sends ⌘ as the Ctrl key Android expects).
+
+**Right-click is Back** and **middle-click is Home**.
+
+These shortcuts act on the most recently used mirror window:
 
 | Action | Shortcut |
 |---|---|

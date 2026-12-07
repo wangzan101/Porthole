@@ -170,7 +170,7 @@ struct ConsoleView: View {
     }
 }
 
-/// 通用设置：自动镜像 + 默认清晰度 / 编码（没单独设置过的手机都用它）。
+/// 通用设置：自动镜像 + 滚动速度 + 默认清晰度 / 编码（没单独设置过的手机都用它）。
 private struct GeneralSettingsSection: View {
     @Bindable var model: HubModel
 
@@ -178,6 +178,20 @@ private struct GeneralSettingsSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("通用").font(.subheadline.weight(.medium))
             Toggle("插上 USB 设备时自动开始镜像", isOn: $model.autoMirrorUsb)
+            HStack(spacing: 8) {
+                Text("滚动速度")
+                Slider(value: $model.scrollSpeed, in: ScrollSpeed.range, step: ScrollSpeed.step) {
+                    Text("滚动速度")
+                } minimumValueLabel: {
+                    Text("慢").font(.caption).foregroundStyle(.secondary)
+                } maximumValueLabel: {
+                    Text("快").font(.caption).foregroundStyle(.secondary)
+                }
+                .labelsHidden()
+                Button("恢复默认") { model.scrollSpeed = ScrollSpeed.defaultPosition }
+                    .controlSize(.small)
+                    .disabled(model.scrollSpeed == ScrollSpeed.defaultPosition)
+            }
             HStack(spacing: 8) {
                 Text("默认清晰度")
                 PresetPicker(preset: Binding(

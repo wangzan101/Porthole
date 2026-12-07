@@ -35,6 +35,10 @@ final class HubModel {
     var autoMirrorUsb = AppPreferences.autoMirrorUsb {
         didSet { AppPreferences.autoMirrorUsb = autoMirrorUsb }
     }
+    /// 滚动速度滑块位置（所有手机共用，立刻生效）。
+    var scrollSpeed = AppPreferences.scrollSpeed {
+        didSet { AppPreferences.scrollSpeed = scrollSpeed }
+    }
     /// 从镜像窗口 ⚙️ 跳过来时要突出显示的那一行（serial），片刻后自动清除。
     private(set) var highlightedSerial: String?
     @ObservationIgnored private var highlightTask: Task<Void, Never>?

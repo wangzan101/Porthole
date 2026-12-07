@@ -35,7 +35,7 @@ Porthole keeps scrcpy on the phone side and rebuilds the Mac side as a real Mac 
 
 - **Plug in and mirror**: connect a phone over USB and its mirror window opens automatically (can be turned off)
 - **Responsive**: hardware-decoded H.264 / H.265 rendered with Metal, up to 1920 px at 60 fps
-- **Mouse control**: click, drag, scroll wheel and trackpad scrolling
+- **Mouse control**: click, drag, scroll wheel and trackpad scrolling, with adjustable scroll speed in the console
 - **Type like a real keyboard**: Porthole appears to the phone as a physical keyboard, so the on-screen keyboard stays hidden
 - **Two-way clipboard**: copy on the Mac, paste on the phone, and the other way round
 - **Navigation bar**: Back, Home and Recents always at the bottom of the window, plus keyboard shortcuts

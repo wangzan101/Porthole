@@ -35,16 +35,11 @@ final class MirrorView: MTKView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        var dy = Double(event.scrollingDeltaY)
-        var dx = Double(event.scrollingDeltaX)
-        if !event.hasPreciseScrollingDeltas {
-            dy *= 8
-            dx *= 8
-        }
-        // 滚动增益：vscroll = dy / 96（scrollValue 内再 ÷16，故 scale=1/6）。触控板两指 delta 偏大，比滚轮慢一半。
-        let scale = 1.0 / 6.0
-        let v = CoordinateMapper.scrollValue(fromDeltaY: dy, scale: scale)
-        let h = CoordinateMapper.scrollValue(fromDeltaY: dx, scale: scale)
+        // 换算和增益见 ScrollSpeed；速度是控制台「通用」里的滑块，每次滚动现读，改了立刻生效。
+        let precise = event.hasPreciseScrollingDeltas
+        let speed = AppPreferences.scrollSpeed
+        let v = ScrollSpeed.scrollValue(delta: Double(event.scrollingDeltaY), precise: precise, speed: speed)
+        let h = ScrollSpeed.scrollValue(delta: Double(event.scrollingDeltaX), precise: precise, speed: speed)
         let point = convert(event.locationInWindow, from: nil)
         onScroll?(point, v, h)
     }

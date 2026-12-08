@@ -18,61 +18,70 @@ cp ~/Library/Android/sdk/platform-tools/adb Resources/adb
 file Resources/adb   # 确认是 universal binary
 ```
 
-## 1. 打包 .app
+## 1. 一次性准备：证书 + 公证凭据
+
+需要付费的 Apple Developer Program 账号（个人或组织都行）。
+
+**Developer ID Application 证书**（不用装 Xcode）：
 
 ```bash
-bash scripts/package.sh
-# 产物：dist/Porthole.app
-open dist/Porthole.app   # 双击/启动验证
+# 在本机生成私钥和证书申请文件（私钥只留在这台 Mac）
+mkdir -p ~/.porthole-signing && chmod 700 ~/.porthole-signing && cd ~/.porthole-signing
+openssl genrsa -out devid.key 2048
+openssl req -new -key devid.key -out Porthole.certSigningRequest -subj "/CN=Porthole Developer ID/C=CN"
 ```
 
-脚本做的事：
-1. `swift build -c release`；
-2. 组装 `dist/Porthole.app/Contents/{MacOS,Resources}`；
-3. 从仓库 `Resources/` 拷入 `adb`、`scrcpy-server.jar`、`LICENSE`、`AppIcon.icns`（改了图标设计后跑 `scripts/make-icon.sh` 重新生成）；
-4. 拷入 `Info.plist`（取自 `Resources/Info.plist.template`，版本号在里面改）；
-5. 给 `adb` 加执行位。
+1. 打开 <https://developer.apple.com/account/resources/certificates/add>，选 **Developer ID Application** → **G2 Sub-CA**，上传 `Porthole.certSigningRequest`，下载得到 `developerID_application.cer`。
+2. 把私钥和证书导入登录钥匙串，并装上苹果的中间证书：
+
+```bash
+security import ~/.porthole-signing/devid.key -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign
+security import ~/Downloads/developerID_application.cer -k ~/Library/Keychains/login.keychain-db
+curl -sO https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+security import DeveloperIDG2CA.cer -k ~/Library/Keychains/login.keychain-db
+security find-identity -v -p codesigning   # 应看到 Developer ID Application: …
+```
+
+> 个人账号的证书名是苹果按开发者实名生成的，签过名的 App 里任何人都能看到。
+
+**公证凭据**：在 <https://account.apple.com> 的「登录与安全 › App 专用密码」生成一个，然后自己在终端运行（会提示输入密码，只存进钥匙串）：
+
+```bash
+xcrun notarytool store-credentials notarytool-profile --apple-id "你的 Apple ID" --team-id "你的 TEAMID"
+```
+
+## 2. 一键出正式版 DMG
+
+版本号在 `Resources/Info.plist.template` 的 `CFBundleShortVersionString`（每次发布顺手把 `CFBundleVersion` 加 1）。
+
+```bash
+bash scripts/release.sh
+# 产物：dist/Porthole.dmg，最后打印架构和 sha256
+```
+
+`release.sh` 依次调用：
+
+1. `package.sh`：arm64 和 x86_64 各编一份 release，`lipo` 成通用版，组装 `dist/Porthole.app`，拷入 `adb`、`scrcpy-server.jar`、`LICENSE`、`AppIcon.icns`（改了图标设计后跑 `scripts/make-icon.sh` 重新生成）和 `Info.plist`；
+2. `sign.sh`：自动找钥匙串里的 Developer ID 证书（也可用 `DEV_ID_IDENTITY` 指定），先签内嵌 `adb` 再签 app（hardened runtime + 时间戳）→ 提交公证 → 装订票据；
+3. `make-dmg.sh`：做带 `/Applications` 软链的 DMG；
+4. DMG 本身签名 → 公证 → 装订，最后用 `spctl` 按 Gatekeeper 的视角校验 app 和 DMG。
+
+公证没通过时脚本会把苹果返回的日志打出来再退出。
 
 > 运行时依赖定位：先找 `.app` 内的 `Resources/`；开发态（`swift run`）找仓库的 `Resources/`；再找不到就依次尝试 `/opt/homebrew/bin/adb`、`/usr/local/bin/adb`、`~/Library/Android/sdk/platform-tools/adb`（scrcpy-server 则回退到 Homebrew scrcpy 5.0.1 的 Cellar 路径）。
 
-## 2. 签名 + 公证（需要 Apple Developer ID）
-
-开发者账号由你处理；这里只需一个「Developer ID Application」证书 + 一次 notarytool 凭据配置：
-
-```bash
-# 查证书
-security find-identity -v -p codesigning
-
-# 建公证凭据（一次性；凭据存在钥匙串，命名 notarytool-profile）
-xcrun notarytool store-credentials notarytool-profile \
-  --apple-id "你的 Apple ID" --team-id "你的 TEAMID" --password "app-specific-password"
-
-# 签名 + 公证（证书名带 TEAMID）
-DEV_ID_IDENTITY="Developer ID Application: 你的名字 (TEAMID)" bash scripts/sign.sh
-```
-
-`sign.sh` 流程：先签内嵌 `adb` → 签 bundle → `ditto` 打包 zip → `notarytool submit --wait` → `stapler staple` 装订。
-
-## 3. 生成 DMG
-
-```bash
-bash scripts/make-dmg.sh
-# 产物：dist/Porthole.dmg（含 /Applications 软链，拖拽安装）
-shasum -a 256 dist/Porthole.dmg
-```
-
-## 4. 上 GitHub Release + Homebrew cask
+## 3. 上 GitHub Release + Homebrew cask
 
 1. 在 GitHub 建 Release（tag `v0.1.0`），上传 `dist/Porthole.dmg`。
-2. 把 `shasum` 结果和你的 GitHub 用户名填进 `packaging/Homebrew/porthole.rb` 的占位。
+2. 把 `release.sh` 打印的 sha256 填进 `packaging/Homebrew/porthole.rb` 的占位。
 3. 把该文件提交到 `homebrew/homebrew-cask`（或自建 tap），用户即可：
 
 ```bash
 brew install --cask porthole
 ```
 
-## 5. 常见坑
+## 4. 常见坑
 
-- **Gatekeeper 拦截「无法打开，因为无法验证开发者」**：说明没公证成功；重跑 `sign.sh`，确认 `notarytool` 返回 `Accepted` 且 `stapler staple` 成功。
+- **Gatekeeper 拦截「无法打开，因为无法验证开发者」**：说明没公证成功；重跑 `release.sh`，确认两次 `notarytool` 都返回 `Accepted` 且 `stapler staple` 成功。
 - **内嵌 adb 无法执行**：确认 `package.sh` 里 `chmod +x` 生效，且 `codesign` 先签了 `adb` 再签 bundle（`sign.sh` 已处理）。
 - **改了编码参数**：设置页改档位/编码后自动重连生效，无需重启 app。

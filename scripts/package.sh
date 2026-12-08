@@ -1,10 +1,11 @@
 #!/bin/bash
-# 打包 macOS .app：swift build -c release → 组装 Porthole.app（可执行 + 资源 + Info.plist + 图标）。
+# 打包 macOS .app：分别编译 arm64 / x86_64 → lipo 成通用版 → 组装 Porthole.app（可执行 + 资源 + Info.plist + 图标）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# 1. release 构建
-swift build -c release
+# 1. release 构建：Apple 芯片和 Intel 各编一份，合成通用版
+swift build -c release --arch arm64
+swift build -c release --arch x86_64
 
 # 2. 组装 .app 目录结构
 APP="dist/Porthole.app"
@@ -12,7 +13,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 # 3. 可执行
-cp .build/release/Porthole "$APP/Contents/MacOS/"
+lipo -create \
+  .build/arm64-apple-macosx/release/Porthole \
+  .build/x86_64-apple-macosx/release/Porthole \
+  -output "$APP/Contents/MacOS/Porthole"
 
 # 4. 资源（依赖内嵌）
 cp Resources/adb "$APP/Contents/Resources/adb"

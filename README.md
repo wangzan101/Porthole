@@ -2,13 +2,12 @@
 
 # Porthole
 
-**在 Mac 上镜像和操控你的安卓手机。原生、跟手、插上就能用。**
+**苹果的 iPhone 镜像，安卓手机也能用上。**
 
-基于 [scrcpy](https://github.com/Genymobile/scrcpy) 的 macOS 原生客户端
+不用拿起手机，在 Mac 上直接用它：回消息、刷 App、打字、复制粘贴。
 
-[![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?logo=apple)](#系统要求)
-[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](Package.swift)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![macOS 15+](https://img.shields.io/badge/macOS-15%2B_·_Apple_Silicon-000000?logo=apple)](#下载安装)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 
 简体中文 · [English](README.en.md)
 
@@ -18,81 +17,69 @@
 <p align="center"><img src="docs/images/hero.png" alt="Porthole 镜像窗口与控制台" width="820"></p>
 -->
 
-## 为什么做 Porthole
+## 用它来做什么
 
-[scrcpy](https://github.com/Genymobile/scrcpy) 是目前最好的安卓投屏方案：延迟低、画质好、开源免费。但它是命令行工具，每次都要开终端、记参数。
+- **手机放一边，专心用 Mac**：消息来了不用低头找手机，在 Mac 上看、用 Mac 键盘回，注意力不离开屏幕。
+- **把只有手机版的 App 搬到大屏上**：打卡、审批、小程序、只有手机版的工作软件，在电脑上用鼠标点，比在小屏上戳方便。
+- **演示和教学**：开会、录教程时把手机画面放到 Mac 上，再共享出去，大家都看得清。
+- **同时管几台手机**：测试机、备用机各开一个窗口，不用来回拿起放下。
 
-Porthole 让手机端继续由 scrcpy 负责，把 Mac 端用 Swift 重写成了一个真正的 Mac App：VideoToolbox 硬件解码、Metal 渲染、原生窗口和菜单。用起来就像 macOS 自带的 iPhone 镜像，只不过对面是安卓手机。
+## 为什么选 Porthole
 
-- 不用开终端，不用记参数
-- 不用另装 adb 和 scrcpy，App 里都带了
-- 画面和操作只在 Mac 与手机之间传输，不经过任何服务器
+- **打开就能用**：不用开终端、敲命令，也不用另外装任何工具；连上手机，画面自己弹出来。
+- **用起来像 Mac 自己的 App**：独立窗口、菜单栏图标、快捷键、剪贴板和 Mac 互通，没有「远程桌面」的别扭感。
+- **跟手、清楚**：画面最高 60 帧，延迟很低，点击和滚动都跟手。
+- **隐私放心**：画面和操作只在你的 Mac 和手机之间传，不经过任何服务器，不用注册账号。
+- **免费开源**：没有广告、没有会员、没有水印。
 
 ## 功能
 
-- **插上就镜像**：USB 连上手机就自动打开镜像窗口（可以关掉）
-- **跟手**：H.264 / H.265 硬件解码 + Metal 渲染，最高 1920 分辨率、60 帧
-- **鼠标直接操作**：点击、拖动、滚轮和触控板滚动，滚动速度可以在控制台里调；右键返回，中键回主页
-- **像接了实体键盘一样打字**：模拟物理键盘，手机不弹软键盘；英文和符号直接输入，中文用手机输入法打拼音；⌘C / ⌘V 等快捷键照常用
-- **剪贴板双向同步**：Mac 上复制，手机上能粘贴；反过来也一样
-- **常驻导航条**：窗口底部有返回、主页、多任务，也可以用快捷键
-- **多台手机同时镜像**：每台一个窗口，互不影响
-- **控制台**：一个窗口管理所有手机，每台手机单独记住清晰度和编码
-- **无线连接（实验性）**：一键把 USB 连着的手机切到 WiFi，之后可以拔线
-- **自动重连**：手机息屏、拔插数据线后自动恢复画面
-- **菜单栏图标**：随时看设备状态，一点就连
+**看**
+- 手机连上就自动弹出镜像窗口，USB 和 WiFi 都能用
+- 三档清晰度（流畅 / 平衡 / 清晰），每台手机可以单独设置
+- 手机息屏、拔插数据线后自动恢复画面
 
-## 安装
+**操作**
+- 鼠标点击、拖动、滚动；右键返回，中键回主页
+- 直接用 Mac 键盘打字，手机不会弹出软键盘；中文用手机输入法打拼音
+- ⌘C、⌘V、⌘Z 这些快捷键在手机上照常用
+- 剪贴板两边互通：Mac 上复制，手机上粘贴，反过来也行
+- 窗口底部常驻返回、主页、多任务按钮
 
-### 系统要求
+**管理**
+- 多台手机同时镜像，每台一个窗口
+- 控制台：一个窗口看所有手机的状态和实时缩略图，一键开始或停止
+- 菜单栏图标：随时看哪些手机连着，一点就连
+- 一键把 USB 连着的手机切到无线，之后可以拔线（实验性）
 
-- macOS 15 Sequoia 或更新，Apple 芯片（M 系列）的 Mac
-- Android 5.0 或更新的手机，并开启 USB 调试
+## 下载安装
 
-### 下载
+**系统要求**：macOS 15 Sequoia 或更新、Apple 芯片（M 系列）的 Mac；Android 5.0 或更新的手机。
 
-从 [Releases](../../releases/latest) 下载 `Porthole.dmg`，打开后把 Porthole 拖进「应用程序」文件夹。
-
-adb 和 scrcpy-server 已经打包在 App 里，不需要另外安装。
+> [!NOTE]
+> 第一个正式版还在准备中。发布后从 [Releases](../../releases/latest) 下载 `Porthole.dmg`，拖进「应用程序」就能用。
+> 在那之前，可以按 [从源码构建](#从源码构建) 自己编一个。
 
 ## 快速上手
 
-1. 在手机上打开 **USB 调试**：进入「设置 › 关于手机」，连续点「版本号」7 次打开开发者选项，再到开发者选项里打开「USB 调试」。不同品牌的菜单位置略有不同。
-2. 打开 Porthole，用数据线连上手机。
-3. 手机上弹出「允许 USB 调试吗？」时点允许，建议勾选「始终允许使用这台计算机进行调试」。
+1. **在手机上打开 USB 调试**（只需要做一次）：进入「设置 › 关于手机」，连续点「版本号」7 次打开开发者选项，再在开发者选项里打开「USB 调试」。不同品牌的菜单位置略有不同。
+2. **打开 Porthole，用数据线连上手机。**
+3. 手机上弹出「允许 USB 调试吗？」时点**允许**，建议勾选「始终允许使用这台计算机进行调试」。
 4. 镜像窗口自动打开，可以开始用了。
 
-想看所有设备、调清晰度，按 <kbd>⌘</kbd><kbd>1</kbd> 打开控制台。
-
-**无线使用**：先用数据线连上手机，在控制台里点这台手机右侧的「…」，选「切换为无线连接」，成功后就可以拔掉数据线。Mac 和手机需要在同一个 WiFi 下。
+**想拔掉数据线？** 按 <kbd>⌘</kbd><kbd>1</kbd> 打开控制台，点这台手机右侧的「⋯」，选「切换为无线连接」，成功后就可以拔线。Mac 和手机需要连同一个 WiFi。
 
 ## 快捷键
 
-镜像窗口在前台时，键盘输入会直接发给手机。⌘C、⌘V、⌘X、⌘A、⌘Z 在手机上和在 Mac 上一样用（Porthole 会把 ⌘ 换成安卓用的 Ctrl）。
-
-鼠标**右键是返回**，**中键是主页**。
-
-下面这些快捷键作用于最近使用的镜像窗口：
+镜像窗口在前面时，键盘输入会直接发给手机。
 
 | 操作 | 快捷键 |
 |---|---|
-| 返回 | <kbd>⌘</kbd><kbd>[</kbd> |
-| 主页 | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>H</kbd> |
+| 返回 | 鼠标右键，或 <kbd>⌘</kbd><kbd>[</kbd> |
+| 主页 | 鼠标中键，或 <kbd>⇧</kbd><kbd>⌘</kbd><kbd>H</kbd> |
 | 多任务 | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>R</kbd> |
 | 重新连接 | <kbd>⌘</kbd><kbd>R</kbd> |
 | 打开控制台 | <kbd>⌘</kbd><kbd>1</kbd> 或 <kbd>⌘</kbd><kbd>,</kbd> |
-
-## 清晰度
-
-在控制台里可以给每台手机单独设置，也可以改默认值。改完会自动重连生效，不用重启 App。
-
-| 档位 | 分辨率（长边） | 码率 | 帧率 | 适合 |
-|---|---|---|---|---|
-| 流畅 | 720 | 4 Mbps | 30 | 信号一般的 WiFi |
-| 平衡（默认） | 1440 | 8 Mbps | 45 | 日常使用 |
-| 清晰 | 1920 | 12 Mbps | 60 | USB 或信号好的 WiFi |
-
-编码默认用 H.265，画面质量更好；遇到兼容问题可以换成 H.264。
 
 ## 常见问题
 
@@ -113,7 +100,20 @@ adb 和 scrcpy-server 已经打包在 App 里，不需要另外安装。
 <details>
 <summary><b>一直连不上，或者黑屏没画面</b></summary>
 
-在控制台里把这台手机的编码换成 **H.264** 再试，个别机型的 H.265 编码器有问题。Porthole 在 10 秒内收不到画面时，会在窗口里提示具体原因。
+在控制台里点这台手机的「⋯」，把视频编码换成 **H.264** 再试，个别机型的默认编码有问题。Porthole 在 10 秒内收不到画面时，会在窗口里提示具体原因。
+
+</details>
+
+<details>
+<summary><b>画面卡顿或模糊</b></summary>
+
+在控制台里换一档清晰度：WiFi 信号一般选「流畅」，用数据线或 WiFi 很好时选「清晰」。改完会自动重连生效。
+
+| 档位 | 画面 | 适合 |
+|---|---|---|
+| 流畅 | 720p · 30 帧 | 信号一般的 WiFi |
+| 平衡（默认） | 1440p · 45 帧 | 日常使用 |
+| 清晰 | 1920p · 60 帧 | 数据线，或信号好的 WiFi |
 
 </details>
 
@@ -133,7 +133,23 @@ Porthole 按美式键盘布局发送按键。在手机的「设置 › 系统 �
 
 </details>
 
-## 工作原理
+## 路线图
+
+- [ ] 拔掉数据线后自动切换到 WiFi 继续镜像
+- [ ] 给手机起备注名
+- [ ] 声音转发
+- [ ] 拖文件进窗口：安装 APK、传文件
+- [ ] 录屏
+- [ ] 支持 Intel 芯片的 Mac
+- [ ] 英文界面
+
+有想要的功能，欢迎在 [Issues](../../issues) 里提。
+
+## 给开发者
+
+### 工作原理
+
+Porthole 的手机端用的是开源投屏工具 [scrcpy](https://github.com/Genymobile/scrcpy) 的 scrcpy-server，Mac 端用 Swift 从头写成原生 App。
 
 ```mermaid
 flowchart LR
@@ -149,17 +165,17 @@ flowchart LR
     I -- "控制消息（adb）" --> J
 ```
 
-Porthole 把 scrcpy-server 推送到手机上运行，手机端负责屏幕编码和注入输入。Mac 端通过 adb 建立的本地通道接收视频流，用 VideoToolbox 硬件解码、Metal 渲染，再把鼠标、键盘和剪贴板按 scrcpy 协议发回手机。键盘通过 UHID 模拟成一个真实的物理键盘，所以手机不会弹出软键盘。
+Porthole 通过 adb 把 scrcpy-server 推到手机上运行，手机端负责屏幕编码和注入输入。Mac 端接收视频流，用 VideoToolbox 硬件解码、Metal 渲染，再把鼠标、键盘和剪贴板按 scrcpy 协议发回手机。键盘通过 UHID 模拟成真实的物理键盘，所以手机不会弹软键盘。
 
-更多细节（协议、状态机、踩过的坑）见 [设计文档](docs/2026-11-21-design.md)。
+协议、状态机和踩过的坑见 [设计文档](docs/2026-11-21-design.md)。
 
-## 从源码构建
+### 从源码构建
 
 需要 macOS 15 和 Swift 6（Xcode 16 或 Command Line Tools）。
 
 1. 克隆本仓库。
-2. 准备两个内置依赖：`Resources/adb` 和 `Resources/scrcpy-server.jar`（必须是 scrcpy **5.0.1**）。它们不在 git 里，获取方法见 [分发文档](docs/distribution.md#0-前置)。开发时如果本机已经装了 adb 和 scrcpy，也可以先跳过这一步。
-3. 构建和运行：
+2. 准备两个内置依赖：`Resources/adb` 和 `Resources/scrcpy-server.jar`（必须是 scrcpy **5.0.1**）。它们不在 git 里，获取方法见 [分发文档](docs/distribution.md#0-前置)。开发时如果本机已经装了 adb 和 scrcpy，可以先跳过这一步。
+3. 构建、运行、测试：
 
 ```bash
 swift build
@@ -181,21 +197,9 @@ bash scripts/package.sh
 
 签名、公证、生成 DMG 的完整流程见 [分发文档](docs/distribution.md)。
 
-## 路线图
+### 参与贡献
 
-- [ ] 拔掉 USB 后自动切换到 WiFi 继续镜像
-- [ ] 给设备起备注名
-- [ ] 声音转发
-- [ ] 拖入文件安装 APK、传文件
-- [ ] 录屏
-- [ ] 支持 Intel Mac
-- [ ] 英文界面
-
-## 参与贡献
-
-欢迎提 Issue 和 Pull Request。
-
-协议编解码、设备解析这类不依赖界面的逻辑都放在 `PortholeCore` 里，并配有单元测试；提交前请先跑一遍 `swift test`。改动较大的功能，建议先开 Issue 讨论一下。
+欢迎提 Issue 和 Pull Request。协议编解码、设备解析这类不依赖界面的逻辑都放在 `PortholeCore` 里，配有单元测试，提交前请先跑一遍 `swift test`。改动较大的功能，建议先开 Issue 聊一下。
 
 ## 致谢
 
@@ -206,4 +210,4 @@ bash scripts/package.sh
 
 Porthole 以 [Apache License 2.0](LICENSE) 发布。内置的 scrcpy-server 和 adb 同样使用 Apache License 2.0，说明见 [Resources/LICENSE](Resources/LICENSE)。
 
-Porthole 是独立项目，与 Google、Genymobile 没有关联。Android 是 Google LLC 的商标。
+Porthole 是独立项目，与 Apple、Google、Genymobile 没有关联。iPhone 是 Apple Inc. 的商标，Android 是 Google LLC 的商标。

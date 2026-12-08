@@ -2,13 +2,12 @@
 
 # Porthole
 
-**Mirror and control your Android phone on your Mac. Native, responsive, plug and play.**
+**iPhone Mirroring, for Android.**
 
-A native macOS client for [scrcpy](https://github.com/Genymobile/scrcpy)
+Use your phone without picking it up: reply to messages, use your apps, type and copy-paste, all from your Mac.
 
-[![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?logo=apple)](#requirements)
-[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](Package.swift)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+[![macOS 15+](https://img.shields.io/badge/macOS-15%2B_·_Apple_Silicon-000000?logo=apple)](#download)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
 
 [简体中文](README.md) · English
 
@@ -18,151 +17,168 @@ A native macOS client for [scrcpy](https://github.com/Genymobile/scrcpy)
 <p align="center"><img src="docs/images/hero.png" alt="Porthole mirror window and console" width="820"></p>
 -->
 
-> [!NOTE]
-> The app's interface is currently in Simplified Chinese only. An English UI is on the roadmap.
+## What you can do with it
+
+- **Keep your phone out of the way and stay on your Mac**: when a message comes in, read it and reply with your Mac keyboard, without looking down for your phone.
+- **Bring mobile-only apps to the big screen**: check-ins, approvals, mini-programs and work apps that only exist on phones, used with a mouse instead of a tiny touchscreen.
+- **Demos and tutorials**: put your phone's screen on your Mac for meetings or recordings, then share it so everyone can see.
+- **Handle several phones at once**: test devices and spare phones each get their own window, so you never juggle them.
 
 ## Why Porthole
 
-[scrcpy](https://github.com/Genymobile/scrcpy) is the best way to mirror an Android phone: low latency, sharp image, free and open source. But it is a command-line tool, so you open a terminal and remember flags every time.
-
-Porthole keeps scrcpy on the phone side and rebuilds the Mac side as a real Mac app in Swift: VideoToolbox hardware decoding, Metal rendering, native windows and menus. It feels like macOS's built-in iPhone Mirroring, only with an Android phone on the other end.
-
-- No terminal, no flags
-- No need to install adb or scrcpy: both are bundled
-- Video and input travel only between your Mac and your phone, never through a server
+- **Ready when you open it**: no terminal, no commands, nothing extra to install. Connect your phone and its screen appears.
+- **Feels like a real Mac app**: its own windows, a menu bar icon, keyboard shortcuts and a clipboard shared with your Mac. None of the awkwardness of remote desktop.
+- **Smooth and sharp**: up to 60 fps with low latency, so taps and scrolling keep up with you.
+- **Private**: the screen and your input travel only between your Mac and your phone. No servers, no account.
+- **Free and open source**: no ads, no subscription, no watermark.
 
 ## Features
 
-- **Plug in and mirror**: connect a phone over USB and its mirror window opens automatically (can be turned off)
-- **Responsive**: hardware-decoded H.264 / H.265 rendered with Metal, up to 1920 px at 60 fps
-- **Mouse control**: click, drag, scroll wheel and trackpad scrolling, with adjustable scroll speed in the console; right-click goes Back, middle-click goes Home
-- **Type like a real keyboard**: Porthole appears to the phone as a physical keyboard, so the on-screen keyboard stays hidden; ⌘C / ⌘V and friends work as usual
-- **Two-way clipboard**: copy on the Mac, paste on the phone, and the other way round
-- **Navigation bar**: Back, Home and Recents always at the bottom of the window, plus keyboard shortcuts
-- **Several phones at once**: one window per phone, each independent
-- **Console**: one window to manage every phone, with quality and codec remembered per phone
-- **Wireless (experimental)**: switch a USB-connected phone to Wi-Fi in one click, then unplug
-- **Auto-reconnect**: the picture comes back after the screen sleeps or the cable is replugged
-- **Menu bar icon**: device status at a glance, one click to connect
+**See**
+- The mirror window opens by itself when your phone connects, over USB or Wi-Fi
+- Three quality presets (Smooth / Balanced / Sharp), set per phone if you like
+- The picture comes back by itself after the screen turns off or the cable is replugged
 
-## Installation
+**Control**
+- Click, drag and scroll with your mouse; right-click for Back, middle-click for Home
+- Type with your Mac keyboard and the phone's on-screen keyboard stays hidden; Chinese input works through the phone's own IME
+- ⌘C, ⌘V, ⌘Z and friends work on the phone as usual
+- Shared clipboard: copy on the Mac, paste on the phone, and the other way round
+- Back, Home and Recents buttons always at the bottom of the window
 
-### Requirements
+**Manage**
+- Mirror several phones at once, one window each
+- Console: one window showing every phone's status and a live thumbnail, with one click to start or stop
+- Menu bar icon: see which phones are connected and connect with one click
+- Switch a USB-connected phone to wireless with one click, then unplug it (experimental)
 
-- macOS 15 Sequoia or later on an Apple silicon Mac
-- An Android 5.0+ phone with USB debugging enabled
+## Download
 
-### Download
+**Requirements**: macOS 15 Sequoia or later on an Apple silicon (M-series) Mac; a phone running Android 5.0 or later.
 
-Download `Porthole.dmg` from [Releases](../../releases/latest), open it and drag Porthole into Applications.
+> [!NOTE]
+> The first release is still being prepared. Once it's out, download `Porthole.dmg` from [Releases](../../releases/latest) and drag Porthole into Applications.
+> Until then, you can [build it from source](#building-from-source).
 
-adb and scrcpy-server are bundled inside the app; nothing else to install.
+> [!IMPORTANT]
+> The app's interface is currently in Chinese only. An English interface is on the [roadmap](#roadmap); the Chinese labels you'll need are given below.
 
 ## Getting started
 
-1. Enable **USB debugging** on the phone: in Settings › About phone, tap Build number seven times to unlock Developer options, then turn on USB debugging there. Menu locations vary by brand.
-2. Open Porthole and connect the phone with a cable.
-3. When the phone asks "Allow USB debugging?", tap Allow (ticking "Always allow from this computer" is recommended).
-4. The mirror window opens on its own. That's it.
+1. **Turn on USB debugging on your phone** (only needed once): go to **Settings › About phone**, tap **Build number** 7 times to unlock Developer options, then turn on **USB debugging** in Developer options. Menu names vary a little between brands.
+2. **Open Porthole and connect your phone with a cable.**
+3. When the phone asks **Allow USB debugging?**, tap **Allow**. Ticking **Always allow from this computer** is recommended.
+4. The mirror window opens by itself, and you're ready to go.
 
-Press <kbd>⌘</kbd><kbd>1</kbd> to open the console, where you can see every device and adjust quality.
-
-**Going wireless**: with the phone connected by cable, click the "…" next to it in the console and choose "切换为无线连接" (Switch to wireless). Once it succeeds you can unplug. The Mac and the phone must be on the same Wi-Fi network.
+**Want to unplug the cable?** Press <kbd>⌘</kbd><kbd>1</kbd> to open the console (控制台), click the **⋯** to the right of your phone and choose **切换为无线连接** (Switch to wireless). Once it succeeds, you can unplug. Your Mac and phone need to be on the same Wi-Fi network.
 
 ## Keyboard shortcuts
 
-While a mirror window is in front, typing goes straight to the phone. ⌘C, ⌘V, ⌘X, ⌘A and ⌘Z work on the phone just as on the Mac (Porthole sends ⌘ as the Ctrl key Android expects).
-
-**Right-click is Back** and **middle-click is Home**.
-
-These shortcuts act on the most recently used mirror window:
+While a mirror window is in front, your typing goes straight to the phone.
 
 | Action | Shortcut |
 |---|---|
-| Back | <kbd>⌘</kbd><kbd>[</kbd> |
-| Home | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>H</kbd> |
+| Back | Right-click, or <kbd>⌘</kbd><kbd>[</kbd> |
+| Home | Middle-click, or <kbd>⇧</kbd><kbd>⌘</kbd><kbd>H</kbd> |
 | Recents | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>R</kbd> |
 | Reconnect | <kbd>⌘</kbd><kbd>R</kbd> |
-| Open console | <kbd>⌘</kbd><kbd>1</kbd> or <kbd>⌘</kbd><kbd>,</kbd> |
-
-## Quality presets
-
-Set per phone in the console, or change the default. Changes reconnect automatically; no restart needed.
-
-| Preset | Long edge | Bitrate | Frame rate | Good for |
-|---|---|---|---|---|
-| Smooth (流畅) | 720 | 4 Mbps | 30 | Weak Wi-Fi |
-| Balanced (平衡, default) | 1440 | 8 Mbps | 45 | Everyday use |
-| Sharp (清晰) | 1920 | 12 Mbps | 60 | USB or strong Wi-Fi |
-
-H.265 is the default codec for better quality; switch to H.264 if a device has trouble with it.
+| Open the console | <kbd>⌘</kbd><kbd>1</kbd> or <kbd>⌘</kbd><kbd>,</kbd> |
 
 ## Troubleshooting
 
 <details>
-<summary><b>The phone shows as "unauthorized"</b></summary>
+<summary><b>The phone shows as "unauthorized" (未授权)</b></summary>
 
-The debugging prompt on the phone was not accepted. Replug the cable and tap Allow on the phone. If the prompt never appears, use "Revoke USB debugging authorizations" in Developer options and plug in again.
+The USB debugging prompt on the phone wasn't accepted. Unplug and replug the cable, then tap **Allow** on the phone. If the prompt never appears, tap **Revoke USB debugging authorizations** in Developer options and plug in again.
 
 </details>
 
 <details>
-<summary><b>I can see the screen but clicks and typing do nothing</b></summary>
+<summary><b>I can see the screen, but taps and typing do nothing</b></summary>
 
-Some devices, notably Xiaomi and Redmi, need an extra option in Developer options: **USB debugging (Security settings)**. Turn it on, then reboot the phone once.
+Some phones, such as Xiaomi and Redmi, also need **USB debugging (Security settings)** turned on in Developer options (it allows changing permissions and simulating input over USB). Restart the phone once after turning it on.
 
 </details>
 
 <details>
 <summary><b>It never connects, or the screen stays black</b></summary>
 
-Switch that phone's codec to **H.264** in the console and try again; a few devices have a faulty H.265 encoder. If no picture arrives within 10 seconds, Porthole shows the reason in the window.
+In the console, click the phone's **⋯** and switch the video codec to **H.264**; a few phones have trouble with the default codec. If Porthole receives no picture within 10 seconds, the window tells you why.
 
 </details>
 
 <details>
-<summary><b>Symbols come out wrong</b></summary>
+<summary><b>The picture stutters or looks blurry</b></summary>
 
-Porthole sends keys using the US keyboard layout. On the phone, go to Settings › System › Languages & input › Physical keyboard and set the layout to English (US). Menu locations vary by brand.
+Pick a different quality preset in the console: **流畅** (Smooth) on weak Wi-Fi, **清晰** (Sharp) over a cable or on strong Wi-Fi. The change applies right away with an automatic reconnect.
+
+| Preset | Picture | Best for |
+|---|---|---|
+| 流畅 Smooth | 720p · 30 fps | Weak Wi-Fi |
+| 平衡 Balanced (default) | 1440p · 45 fps | Everyday use |
+| 清晰 Sharp | 1920p · 60 fps | Cable, or strong Wi-Fi |
+
+</details>
+
+<details>
+<summary><b>Symbols come out wrong when I type</b></summary>
+
+Porthole sends keys using the US keyboard layout. On the phone, go to **Settings › System › Languages & input › Physical keyboard** and set the layout to **English (US)**. Menu names vary a little between brands.
 
 </details>
 
 <details>
 <summary><b>Wireless connection fails</b></summary>
 
-- Make sure the Mac and the phone are on the same Wi-Fi network and the router does not isolate clients (common on guest networks).
-- The first time, macOS asks whether Porthole may access the local network; allow it. You can check under System Settings › Privacy & Security › Local Network.
-- If switching fails, Porthole puts the phone back on USB so you can keep going.
+- Make sure your Mac and phone are on the same Wi-Fi network, and that the router doesn't have AP isolation turned on (common on guest networks).
+- The first time you connect wirelessly, macOS asks whether Porthole may access the local network. Allow it. You can check this in **System Settings › Privacy & Security › Local Network**.
+- If switching fails, Porthole puts the phone back on USB only, so you can keep using it.
 
 </details>
 
-## How it works
+## Roadmap
+
+- [ ] Automatically continue over Wi-Fi after unplugging the cable
+- [ ] Nicknames for phones
+- [ ] Audio forwarding
+- [ ] Drag files into the window to install APKs or transfer files
+- [ ] Screen recording
+- [ ] Support for Intel Macs
+- [ ] English interface
+
+Want something else? Open an [issue](../../issues).
+
+## For developers
+
+### How it works
+
+On the phone, Porthole uses scrcpy-server from the open-source mirroring tool [scrcpy](https://github.com/Genymobile/scrcpy). The Mac side is a native app written from scratch in Swift.
 
 ```mermaid
 flowchart LR
     subgraph Phone["Android phone · scrcpy-server"]
-        E["Screen encoder<br/>H.264 / H.265"]
-        J["Touch injection<br/>virtual keyboard"]
+        E["Screen encoding<br/>H.264 / H.265"]
+        J["Touch injection<br/>Emulated physical keyboard"]
     end
     subgraph Mac["Mac · Porthole"]
-        D["VideoToolbox<br/>hardware decode"] --> R["Metal rendering"]
-        I["Mouse · keyboard · clipboard"]
+        D["VideoToolbox<br/>hardware decoding"] --> R["Metal rendering"]
+        I["Mouse · Keyboard · Clipboard"]
     end
-    E -- "video stream (adb)" --> D
-    I -- "control messages (adb)" --> J
+    E -- "Video stream (adb)" --> D
+    I -- "Control messages (adb)" --> J
 ```
 
-Porthole pushes scrcpy-server to the phone and runs it there; the phone side encodes the screen and injects input. The Mac side receives the video stream over a local adb tunnel, decodes it with VideoToolbox and draws it with Metal, then sends mouse, keyboard and clipboard events back using the scrcpy protocol. The keyboard is a virtual UHID device, which is why the phone treats it as real hardware and keeps the on-screen keyboard hidden.
+Porthole pushes scrcpy-server to the phone over adb and runs it there; the phone encodes the screen and injects input. The Mac receives the video stream, decodes it with VideoToolbox, renders it with Metal, and sends mouse, keyboard and clipboard events back using the scrcpy protocol. The keyboard is emulated as a real physical keyboard via UHID, so the phone's on-screen keyboard doesn't pop up.
 
-For protocol details, the connection state machine and the pitfalls found along the way, see the [design document](docs/2026-11-21-design.md) (in Chinese).
+The protocol, state machine and lessons learned are in the [design doc](docs/2026-11-21-design.md) (in Chinese).
 
-## Building from source
+### Building from source
 
 Requires macOS 15 and Swift 6 (Xcode 16 or the Command Line Tools).
 
 1. Clone this repository.
-2. Provide the two bundled dependencies, `Resources/adb` and `Resources/scrcpy-server.jar` (must be scrcpy **5.0.1**). They are not in git; see the [distribution guide](docs/distribution.md#0-前置) for where to get them. For development you can skip this if adb and scrcpy are already installed on your Mac.
-3. Build and run:
+2. Provide the two bundled dependencies, `Resources/adb` and `Resources/scrcpy-server.jar` (must be scrcpy **5.0.1**). They are not in git; see the [distribution guide](docs/distribution.md#0-前置) (in Chinese) for where to get them. For development you can skip this if adb and scrcpy are already installed on your Mac.
+3. Build, run and test:
 
 ```bash
 swift build
@@ -176,7 +192,7 @@ swift run Porthole
 swift test
 ```
 
-To package an `.app` (output in `dist/Porthole.app`):
+To package a `.app` (output in `dist/Porthole.app`):
 
 ```bash
 bash scripts/package.sh
@@ -184,29 +200,17 @@ bash scripts/package.sh
 
 Signing, notarization and DMG creation are covered in the [distribution guide](docs/distribution.md).
 
-## Roadmap
+### Contributing
 
-- [ ] Fall back to Wi-Fi automatically when the USB cable is unplugged
-- [ ] Custom device names
-- [ ] Audio forwarding
-- [ ] Drag and drop to install APKs and transfer files
-- [ ] Screen recording
-- [ ] Intel Mac support
-- [ ] English interface
-
-## Contributing
-
-Issues and pull requests are welcome.
-
-Logic that does not touch the UI, such as protocol encoding and device parsing, lives in `PortholeCore` with unit tests; please run `swift test` before sending a PR. For larger features, opening an issue first to discuss is appreciated.
+Issues and pull requests are welcome. Logic that doesn't depend on the UI, such as protocol encoding and device parsing, lives in `PortholeCore` with unit tests; please run `swift test` before submitting. For bigger features, it's best to open an issue to discuss first.
 
 ## Acknowledgements
 
-- [scrcpy](https://github.com/Genymobile/scrcpy) by Genymobile: Porthole's phone side is scrcpy-server, unmodified. This project would not exist without it.
+- [scrcpy](https://github.com/Genymobile/scrcpy) (Genymobile): Porthole's phone side runs entirely on scrcpy-server. This project wouldn't exist without it.
 - [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools): the bundled adb.
 
 ## License
 
-Porthole is released under the [Apache License 2.0](LICENSE). The bundled scrcpy-server and adb are also licensed under Apache 2.0; see [Resources/LICENSE](Resources/LICENSE).
+Porthole is released under the [Apache License 2.0](LICENSE). The bundled scrcpy-server and adb are also under the Apache License 2.0; see [Resources/LICENSE](Resources/LICENSE).
 
-Porthole is an independent project and is not affiliated with Google or Genymobile. Android is a trademark of Google LLC.
+Porthole is an independent project and is not affiliated with Apple, Google or Genymobile. iPhone is a trademark of Apple Inc. Android is a trademark of Google LLC.

@@ -16,6 +16,10 @@ import Testing
         #expect(ScrollSpeed.multiplierLabel(for: 0.5) == "1.4×")
         #expect(ScrollSpeed.multiplierLabel(for: -1) == "0.5×")
         #expect(ScrollSpeed.multiplierLabel(for: 1) == "2.0×")
+        // 慢端小于 1 倍时保留两位有效数字，0.25 不会被舍成 0.2
+        #expect(ScrollSpeed.multiplierLabel(for: -2) == "0.25×")
+        #expect(ScrollSpeed.multiplierLabel(for: -1.75) == "0.3×")
+        #expect(ScrollSpeed.multiplierLabel(for: -0.25) == "0.84×")
     }
 
     @Test func statusTones() {

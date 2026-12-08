@@ -13,7 +13,7 @@ enum AppPreferences {
 
     private static let scrollSpeedKey = "scrollSpeed"
 
-    /// 镜像窗口里的滚动速度：滑块位置 `[-1, 1]`，0 为默认（见 `ScrollSpeed`）。
+    /// 镜像窗口里的滚动速度：滑块位置 `[-2, 1]`，0 为默认（见 `ScrollSpeed`）。
     /// 每次滚动时读取，所以改了立刻生效，不需要重连。
     static var scrollSpeed: Double {
         get { ScrollSpeed.clamped(UserDefaults.standard.object(forKey: scrollSpeedKey) as? Double ?? ScrollSpeed.defaultPosition) }

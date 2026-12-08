@@ -15,9 +15,7 @@ Use your phone without picking it up: reply to messages, use your apps, type and
 
 </div>
 
-<!-- Screenshot: docs/images/hero.png (mirror window next to the console). Uncomment once it exists.
-<p align="center"><img src="docs/images/hero.png" alt="Porthole mirror window and console" width="820"></p>
--->
+<p align="center"><img src="docs/images/hero.jpg" alt="iPhone Mirroring, the Porthole Android mirror window and its console side by side on a Mac desktop" width="900"></p>
 
 ## What you can do with it
 
@@ -46,7 +44,7 @@ Use your phone without picking it up: reply to messages, use your apps, type and
 - Type with your Mac keyboard and the phone's on-screen keyboard stays hidden; Chinese input works through the phone's own IME
 - ⌘C, ⌘V, ⌘Z and friends work on the phone as usual
 - Shared clipboard: copy on the Mac, paste on the phone, and the other way round
-- Back, Home and Recents buttons always at the bottom of the window
+- Back, Home and Recents buttons live in the title bar, like iPhone Mirroring, so they never cover the screen
 
 **Manage**
 - Mirror several phones at once, one window each

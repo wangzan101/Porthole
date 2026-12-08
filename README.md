@@ -15,9 +15,7 @@
 
 </div>
 
-<!-- 截图位：docs/images/hero.png（镜像窗口 + 控制台并排），放好后取消下一行注释
-<p align="center"><img src="docs/images/hero.png" alt="Porthole 镜像窗口与控制台" width="820"></p>
--->
+<p align="center"><img src="docs/images/hero.jpg" alt="Mac 桌面上并排的 iPhone 镜像、Porthole 安卓镜像窗口和控制台" width="900"></p>
 
 ## 用它来做什么
 
@@ -46,7 +44,7 @@
 - 直接用 Mac 键盘打字，手机不会弹出软键盘；中文用手机输入法打拼音
 - ⌘C、⌘V、⌘Z 这些快捷键在手机上照常用
 - 剪贴板两边互通：Mac 上复制，手机上粘贴，反过来也行
-- 窗口底部常驻返回、主页、多任务按钮
+- 返回、主页、多任务按钮常驻在窗口标题栏，像 iPhone 镜像一样不占画面
 
 **管理**
 - 多台手机同时镜像，每台一个窗口

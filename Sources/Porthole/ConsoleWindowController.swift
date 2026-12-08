@@ -4,7 +4,7 @@ import PortholeCore
 
 /// 控制台窗口（启动即显示，关闭只是隐藏）：所有手机一行一台，正在镜像的手机可直接发导航键、重连、
 /// 单独改清晰度 / 编码；底部是无线连接和通用设置（默认画质、自动镜像）。
-/// 窗口总数 = 1 个控制台 + N 个镜像窗口；镜像窗口底栏 ⚙️、⌘1、⌘, 都打开这一个窗口。
+/// 窗口总数 = 1 个控制台 + N 个镜像窗口；镜像窗口标题栏 ⚙️、⌘1、⌘, 都打开这一个窗口。
 final class ConsoleWindowController: NSWindowController, NSWindowDelegate {
     let model: HubModel
 
@@ -66,6 +66,9 @@ final class ConsoleWindowController: NSWindowController, NSWindowDelegate {
 
     func showConsole() {
         window?.makeKeyAndOrderFront(nil)
+        // 不让系统把焦点自动给 IP 输入框（打开控制台就出现蓝色焦点框，按键也会被它吞掉）；
+        // 用户点进输入框时才获得焦点。
+        window?.makeFirstResponder(nil)
         NSApp.activate(ignoringOtherApps: true)
         updateVisibility()
     }

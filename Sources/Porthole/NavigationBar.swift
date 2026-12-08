@@ -1,48 +1,34 @@
 import AppKit
 
-/// 底部导航条：返回 / 主页 / 多任务 / 设置四个 SF Symbols 按钮。
-/// 外观跟窗口标题栏一致（标题栏材质，随浅色 / 深色模式和窗口是否激活变化），顶部一条分隔线。
-/// 常驻在镜像窗口底部，高度固定（见 MirrorWindowController）。
-final class NavigationBar: NSVisualEffectView {
+/// 导航按钮：返回 / 主页 / 多任务 / 设置四个 SF Symbols 按钮，放在镜像窗口标题栏右侧
+/// （NSTitlebarAccessoryViewController，见 MirrorWindowController），跟 iPhone 镜像一样不另占一条底栏。
+final class NavigationBar: NSView {
     var onBack: (() -> Void)?
     var onHome: (() -> Void)?
     var onRecents: (() -> Void)?
     var onSettings: (() -> Void)?
 
+    /// 标题栏的标准高度；按钮和它一样高，标题栏不会被撑高。
+    static let height: CGFloat = 28
+    private static let buttonWidth: CGFloat = 30
+    private static let trailingPadding: CGFloat = 6
+
     init() {
-        super.init(frame: .zero)
-        material = .titlebar
-        blendingMode = .behindWindow
-        state = .followsWindowActiveState
-        wantsLayer = true
-        layer?.masksToBounds = true
+        let buttons = [("chevron.left", "返回"), ("house", "主页"),
+                       ("square.on.square", "多任务"), ("gearshape", "设置")]
+        let width = CGFloat(buttons.count) * Self.buttonWidth + Self.trailingPadding
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
 
-        let separator = NSBox()
-        separator.boxType = .separator
-        separator.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(separator)
-        NSLayoutConstraint.activate([
-            separator.topAnchor.constraint(equalTo: topAnchor),
-            separator.leadingAnchor.constraint(equalTo: leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: trailingAnchor),
-        ])
-
-        let back = makeButton("chevron.left", hint: "返回")
-        let home = makeButton("house.fill", hint: "主页")
-        let recents = makeButton("square.on.square", hint: "多任务")
-        let settings = makeButton("gearshape", hint: "设置")
-        back.target = self
-        back.action = #selector(backTapped)
-        home.target = self
-        home.action = #selector(homeTapped)
-        recents.target = self
-        recents.action = #selector(recentsTapped)
-        settings.target = self
-        settings.action = #selector(settingsTapped)
-
-        let stack = NSStackView(views: [back, home, recents, settings])
+        let actions: [Selector] = [#selector(backTapped), #selector(homeTapped),
+                                   #selector(recentsTapped), #selector(settingsTapped)]
+        let views = zip(buttons, actions).map { item, action in
+            let b = makeButton(item.0, hint: item.1)
+            b.target = self
+            b.action = action
+            return b
+        }
+        let stack = NSStackView(views: views)
         stack.orientation = .horizontal
-        stack.distribution = .fillEqually
         stack.spacing = 0
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -50,7 +36,7 @@ final class NavigationBar: NSVisualEffectView {
             stack.topAnchor.constraint(equalTo: topAnchor),
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.trailingPadding),
         ])
     }
 
@@ -58,20 +44,18 @@ final class NavigationBar: NSVisualEffectView {
 
     private func makeButton(_ symbol: String, hint: String) -> NSButton {
         let b = NSButton()
-        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: hint)
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: hint)?.withSymbolConfiguration(config)
         b.imagePosition = .imageOnly
         b.isBordered = false
         b.bezelStyle = .regularSquare
-        b.contentTintColor = .labelColor
-        b.imageScaling = .scaleProportionallyDown
+        b.contentTintColor = .secondaryLabelColor
         b.toolTip = hint
         b.translatesAutoresizingMaskIntoConstraints = false
-        let minW = b.widthAnchor.constraint(greaterThanOrEqualToConstant: 44)
-        minW.priority = .defaultHigh
-        minW.isActive = true
-        let minH = b.heightAnchor.constraint(greaterThanOrEqualToConstant: 40)
-        minH.priority = .defaultHigh
-        minH.isActive = true
+        NSLayoutConstraint.activate([
+            b.widthAnchor.constraint(equalToConstant: Self.buttonWidth),
+            b.heightAnchor.constraint(equalToConstant: Self.height),
+        ])
         return b
     }
 

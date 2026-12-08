@@ -17,7 +17,7 @@ final class MirrorSession: @unchecked Sendable {
     @MainActor var onDeviceClipboard: ((String) -> Void)?
     /// 镜像窗口成为焦点（主线程）。
     @MainActor var onFocus: (() -> Void)?
-    /// 点了底栏 ⚙️（主线程）。
+    /// 点了标题栏的 ⚙️（主线程）。
     @MainActor var onOpenSettings: (() -> Void)?
 
     @MainActor private(set) var state: ConnectionState = .connecting(.pushingServer)

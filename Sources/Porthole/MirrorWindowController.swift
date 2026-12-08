@@ -1,8 +1,8 @@
 import AppKit
 import PortholeCore
 
-/// 一台设备的镜像窗口：Metal 画面 + 底部导航条 + 连接状态浮层。
-/// 只管界面（宽高比、常驻导航条、浮层），连接与输入逻辑在 MirrorSession。
+/// 一台设备的镜像窗口：Metal 画面 + 标题栏右侧的导航按钮 + 连接状态浮层。
+/// 只管界面（宽高比、导航按钮、浮层），连接与输入逻辑在 MirrorSession。
 final class MirrorWindowController: NSWindowController, NSWindowDelegate {
     let mirrorView: MirrorView
     let renderer: MetalRenderer
@@ -15,8 +15,6 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
     var onResignKey: (() -> Void)?
     /// 窗口成为键盘焦点时回调（AppDelegate 据此决定菜单 / 剪贴板发给哪台设备）。
     var onBecomeKey: (() -> Void)?
-
-    private let navBarHeight: CGFloat = 44
 
     /// 已应用到窗口宽高比的视频尺寸。
     private var videoWidth = 0
@@ -32,14 +30,22 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
         let win = NSWindow(contentRect: initial,
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered, defer: false)
-        win.title = title
+        win.title = title // 不显示在标题栏（让位给导航按钮），但「窗口」菜单和辅助功能仍用它
+        win.titleVisibility = .hidden
+        // 红绿灯 + 四个按钮放得下的最小宽度。
+        win.minSize = NSSize(width: 100 + navBar.frame.width, height: 200)
         win.isReleasedWhenClosed = false
         win.backgroundColor = .black
         super.init(window: win)
         win.delegate = self
 
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = navBar
+        accessory.layoutAttribute = .trailing
+        win.addTitlebarAccessoryViewController(accessory)
+
         let container = NSView(frame: initial)
-        for v in [mirrorView, navBar, overlay] as [NSView] {
+        for v in [mirrorView, overlay] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(v)
         }
@@ -47,11 +53,7 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
             mirrorView.topAnchor.constraint(equalTo: container.topAnchor),
             mirrorView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             mirrorView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            mirrorView.bottomAnchor.constraint(equalTo: navBar.topAnchor),
-            navBar.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            navBar.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            navBar.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-            navBar.heightAnchor.constraint(equalToConstant: navBarHeight),
+            mirrorView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
             overlay.topAnchor.constraint(equalTo: mirrorView.topAnchor),
             overlay.bottomAnchor.constraint(equalTo: mirrorView.bottomAnchor),
             overlay.leadingAnchor.constraint(equalTo: mirrorView.leadingAnchor),
@@ -106,40 +108,18 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
 
     // MARK: - 宽高比
 
-    /// 拖动缩放时保持画面比例：导航条高度固定，所以不能用 contentAspectRatio（它会连导航条一起等比缩放，画面被拉伸）。
-    /// 主要拖宽度就按宽度算高度，主要拖高度就按高度算宽度。
-    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
-        guard videoWidth > 0, videoHeight > 0 else { return frameSize }
-        let vw = CGFloat(videoWidth)
-        let vh = CGFloat(videoHeight)
-        let fixedH = navBarHeight + chromeHeight(sender)
-        let dw = abs(frameSize.width - sender.frame.width)
-        let dh = abs(frameSize.height - sender.frame.height)
-        if dh > dw {
-            let videoH = max(frameSize.height - fixedH, 1)
-            return NSSize(width: (videoH * vw / vh).rounded(), height: frameSize.height)
-        }
-        return NSSize(width: frameSize.width, height: (frameSize.width * vh / vw).rounded() + fixedH)
-    }
-
-    /// 标题栏高度（窗口高度 − 内容高度）。
-    private func chromeHeight(_ window: NSWindow) -> CGFloat {
-        let contentH = window.contentView?.frame.height ?? 0
-        return contentH > 0 ? window.frame.height - contentH : 0
-    }
-
-    /// 按当前视频尺寸重设窗口高度（顶部锚定，宽度不变）。
+    /// 内容区只有画面，直接让系统在拖动缩放时保持视频比例；再按当前宽度把高度调到位（顶部锚定）。
     private func applyVideoAspectRatio() {
-        guard let window else { return }
+        guard let window, videoWidth > 0, videoHeight > 0 else { return }
         let vw = CGFloat(videoWidth)
         let vh = CGFloat(videoHeight)
-        guard vw > 0, vh > 0 else { return }
+        window.contentAspectRatio = NSSize(width: vw, height: vh)
         let curW = mirrorView.bounds.width
         guard curW > 0 else { return }
-        var frame = window.frame
-        let oldMaxY = frame.maxY
-        frame.size.height = (curW * vh / vw).rounded() + navBarHeight + chromeHeight(window)
-        frame.origin.y = oldMaxY - frame.size.height // 顶部锚定
+        let content = NSRect(x: 0, y: 0, width: curW, height: (curW * vh / vw).rounded())
+        var frame = window.frameRect(forContentRect: content)
+        frame.origin.x = window.frame.minX
+        frame.origin.y = window.frame.maxY - frame.height // 顶部锚定
         window.setFrame(frame, display: true)
     }
 }

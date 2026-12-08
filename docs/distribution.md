@@ -29,7 +29,7 @@ open dist/Porthole.app   # 双击/启动验证
 脚本做的事：
 1. `swift build -c release`；
 2. 组装 `dist/Porthole.app/Contents/{MacOS,Resources}`；
-3. 从仓库 `Resources/` 拷入 `adb`、`scrcpy-server.jar`、`LICENSE`、`AppIcon.icns`（图标不存在时先跑 `make-icon.sh` 生成纯色占位）；
+3. 从仓库 `Resources/` 拷入 `adb`、`scrcpy-server.jar`、`LICENSE`、`AppIcon.icns`（改了图标设计后跑 `scripts/make-icon.sh` 重新生成）；
 4. 拷入 `Info.plist`（取自 `Resources/Info.plist.template`，版本号在里面改）；
 5. 给 `adb` 加执行位。
 

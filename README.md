@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/icon.png" alt="Porthole 图标" width="128" height="128">
+
 # Porthole
 
 **苹果的 iPhone 镜像，安卓手机也能用上。**

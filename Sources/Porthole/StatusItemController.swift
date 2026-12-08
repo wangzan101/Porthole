@@ -15,15 +15,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.model = model
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
-        statusItem.button?.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: "Porthole")
-        statusItem.button?.image?.isTemplate = true
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
         observeMirroring()
     }
 
-    /// 有设备在镜像时图标换成实心，一眼看出状态。
+    /// 有设备在镜像时图标变成实心，一眼看出状态。
     private func observeMirroring() {
         withObservationTracking {
             updateIcon()
@@ -33,10 +31,39 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     private func updateIcon() {
-        let mirroring = !model.sessionStates.isEmpty
-        let name = mirroring ? "iphone.radiowaves.left.and.right" : "iphone"
-        statusItem.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Porthole")
-        statusItem.button?.image?.isTemplate = true
+        statusItem.button?.image = Self.icon(mirroring: !model.sessionStates.isEmpty)
+    }
+
+    /// 与 App 图标同一图形的单色模板图：圆环是舷窗，窗里偏右下一个圆点。
+    /// 平时是描边圆环加实心点；镜像中整个圆填实、圆点镂空，像 circle / circle.fill 的关系。
+    /// 设为模板图后由系统按菜单栏深浅着色。比例取自 scripts/make-icon.swift。
+    static func icon(mirroring: Bool) -> NSImage {
+        let side = 18.0
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
+            let c = side / 2
+            let ringRadius = 6.6, ringWidth = 1.9
+            let offset = ringRadius * 50 / 232, dotRadius = ringRadius * 98 / 232
+            let dotRect = NSRect(x: c + offset - dotRadius, y: c + offset - dotRadius,
+                                 width: dotRadius * 2, height: dotRadius * 2)
+            NSColor.black.set()
+            if mirroring {
+                let outer = ringRadius + ringWidth / 2
+                let disc = NSBezierPath(ovalIn: NSRect(x: c - outer, y: c - outer, width: outer * 2, height: outer * 2))
+                disc.append(NSBezierPath(ovalIn: dotRect))
+                disc.windingRule = .evenOdd
+                disc.fill()
+            } else {
+                let ring = NSBezierPath(ovalIn: NSRect(x: c - ringRadius, y: c - ringRadius,
+                                                       width: ringRadius * 2, height: ringRadius * 2))
+                ring.lineWidth = ringWidth
+                ring.stroke()
+                NSBezierPath(ovalIn: dotRect).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = mirroring ? "Porthole（镜像中）" : "Porthole"
+        return image
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

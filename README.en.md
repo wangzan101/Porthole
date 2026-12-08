@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/images/icon.png" alt="Porthole icon" width="128" height="128">
+
 # Porthole
 
 **iPhone Mirroring, for Android.**

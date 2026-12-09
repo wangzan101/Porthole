@@ -8,8 +8,16 @@
 
 Use your phone without picking it up: reply to messages, use your apps, type and copy-paste, all from your Mac.
 
-[![macOS 15+](https://img.shields.io/badge/macOS-15%2B_·_Apple_Silicon-000000?logo=apple)](#download)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
+<a href="https://github.com/wangzan101/Porthole/releases/latest/download/Porthole.dmg">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/download-en-dark.png">
+    <img src="docs/images/download-en-light.png" alt="Download for Mac" width="240" height="56">
+  </picture>
+</a>
+
+<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wangzan101/Porthole?label=latest&color=1D1D1F" alt="Latest release" align="center"></a>&nbsp; macOS 15 or later · Apple silicon · Notarized by Apple · Free and open source
+
+Or install with Homebrew: `brew install --cask wangzan101/tap/porthole`
 
 [简体中文](README.md) · English
 

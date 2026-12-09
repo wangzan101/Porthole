@@ -8,8 +8,16 @@
 
 不用拿起手机，在 Mac 上直接用它：回消息、刷 App、打字、复制粘贴。
 
-[![macOS 15+](https://img.shields.io/badge/macOS-15%2B_·_Apple_Silicon-000000?logo=apple)](#下载安装)
-[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
+<a href="https://github.com/wangzan101/Porthole/releases/latest/download/Porthole.dmg">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/download-dark.png">
+    <img src="docs/images/download-light.png" alt="下载 Mac 版" width="240" height="56">
+  </picture>
+</a>
+
+<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wangzan101/Porthole?label=%E6%9C%80%E6%96%B0%E7%89%88&color=1D1D1F" alt="最新版本" align="center"></a>&nbsp; macOS 15 或更新 · Apple 芯片 · 已通过 Apple 公证 · 免费开源
+
+或用 Homebrew 安装：`brew install --cask wangzan101/tap/porthole`
 
 简体中文 · [English](README.en.md)
 

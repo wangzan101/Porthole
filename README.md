@@ -58,6 +58,12 @@
 
 从 [Releases](../../releases/latest) 下载 `Porthole.dmg`，打开后把 Porthole 拖到「应用程序」就装好了。安装包已签名并通过 Apple 公证，第一次打开不会有安全警告。
 
+也可以用 [Homebrew](https://brew.sh) 安装：
+
+```bash
+brew install --cask wangzan101/tap/porthole
+```
+
 以后有新版本，Porthole 会自己提醒，点「立即更新」就会自动下载、替换并重新打开。也可以随时从菜单栏点「检查更新…」。
 
 ## 快速上手

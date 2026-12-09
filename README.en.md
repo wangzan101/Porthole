@@ -56,9 +56,15 @@ Use your phone without picking it up: reply to messages, use your apps, type and
 
 **Requirements**: macOS 15 Sequoia or later on an Apple silicon (M-series) Mac; a phone running Android 5.0 or later.
 
-> [!NOTE]
-> The first release is still being prepared. Once it's out, download `Porthole.dmg` from [Releases](../../releases/latest) and drag Porthole into Applications.
-> Until then, you can [build it from source](#building-from-source).
+Download `Porthole.dmg` from [Releases](../../releases/latest), open it and drag Porthole into Applications. The app is signed and notarized by Apple, so it opens without a security warning.
+
+Or install it with [Homebrew](https://brew.sh):
+
+```bash
+brew install --cask wangzan101/tap/porthole
+```
+
+When a new version comes out, Porthole tells you; click **立即更新** (Update Now) and it downloads, replaces and reopens itself. You can also check any time from the menu bar with **检查更新…** (Check for Updates…).
 
 > [!IMPORTANT]
 > The app's interface is currently in Chinese only. An English interface is on the [roadmap](#roadmap); the Chinese labels you'll need are given below.

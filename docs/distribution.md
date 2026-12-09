@@ -1,4 +1,4 @@
-# 分发（打包 → 签名 → 公证 → DMG → Homebrew cask）
+# 分发（打包 → 签名 → 公证 → DMG → GitHub Release → Homebrew tap）
 
 从源码产出一个可分发的 macOS `.app` 的完整流程。
 
@@ -76,12 +76,19 @@ bash scripts/release.sh
    - **tag 必须是 `v<版本号>`**（和 `Info.plist.template` 的 `CFBundleShortVersionString` 一致，如 `v1.0.1`）；
    - **附件文件名必须是 `Porthole.dmg`**；
    - Release 说明会原样显示在用户的更新弹窗里，写给用户看；草稿和预发布不会推送给用户。
-2. 把 `release.sh` 打印的 sha256 填进 `packaging/Homebrew/porthole.rb` 的占位。
-3. 把该文件提交到 `homebrew/homebrew-cask`（或自建 tap），用户即可：
+2. 同步 Homebrew tap：
 
 ```bash
-brew install --cask porthole
+bash scripts/update-tap.sh
 ```
+
+   它从 Release 下载 `Porthole.dmg` 算 sha256，改好 `packaging/Homebrew/porthole.rb` 的版本号和 sha256，再推到 tap 仓库 [wangzan101/homebrew-tap](https://github.com/wangzan101/homebrew-tap) 的 `Casks/porthole.rb`。之后把本仓库里 `porthole.rb` 的改动也提交上去，两边保持一致。用户这样安装：
+
+```bash
+brew install --cask wangzan101/tap/porthole
+```
+
+   cask 写了 `auto_updates true`：App 自己会更新，`brew upgrade` 默认跳过它，`brew upgrade --greedy` 才会更新。用全名 `wangzan101/tap/porthole` 安装时 Homebrew 会自动信任这个 cask；没装过就直接 `brew info` 之类，会提示先 `brew trust`（新版 Homebrew 默认不加载第三方 tap）。
 
 ## 4. 常见坑
 

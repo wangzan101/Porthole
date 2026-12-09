@@ -46,6 +46,7 @@ Use your phone without picking it up: reply to messages, use your apps, type and
 - The mirror window opens by itself when your phone connects, over USB or Wi-Fi
 - Three quality presets (Smooth / Balanced / Sharp), set per phone if you like
 - The picture comes back by itself after the screen turns off or the cable is replugged
+- Screen-off mirroring: turn the phone's screen off while you keep watching and controlling it on the Mac
 
 **Control**
 - Click, drag and scroll with your mouse; right-click for Back, middle-click for Home
@@ -95,6 +96,7 @@ While a mirror window is in front, your typing goes straight to the phone.
 | Back | Right-click, or <kbd>⌘</kbd><kbd>[</kbd> |
 | Home | Middle-click, or <kbd>⇧</kbd><kbd>⌘</kbd><kbd>H</kbd> |
 | Recents | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>R</kbd> |
+| Screen-off mirroring on / off | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>O</kbd> |
 | Reconnect | <kbd>⌘</kbd><kbd>R</kbd> |
 | Open the console | <kbd>⌘</kbd><kbd>1</kbd> or <kbd>⌘</kbd><kbd>,</kbd> |
 

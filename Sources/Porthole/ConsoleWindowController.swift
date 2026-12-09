@@ -228,6 +228,12 @@ private struct GeneralGroup: View {
                     .controlSize(.small)
                     .labelsHidden()
             }
+            GroupRow(title: "息屏镜像", subtitle: "镜像时关掉手机屏幕，在 Mac 上照常操作") {
+                Toggle("息屏镜像", isOn: $model.screenOffWhileMirroring)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
             GroupRow(title: "自动检查更新", subtitle: "每天一次，有新版本时提醒") {
                 Toggle("自动检查更新", isOn: $model.autoCheckUpdates)
                     .toggleStyle(.switch)

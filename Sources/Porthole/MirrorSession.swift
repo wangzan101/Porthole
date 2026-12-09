@@ -156,7 +156,11 @@ final class MirrorSession: @unchecked Sendable {
             MainActor.assumeIsolated {
                 guard let self, !self.ended else { return }
                 self.windowController.setVideoSize(width: w, height: h)
-                if first { self.apply(.streaming) }
+                if first {
+                    self.apply(.streaming)
+                    // 每次连上（含断线重连）手机屏幕都是亮的，开了息屏镜像就再关一次。
+                    if AppPreferences.screenOffWhileMirroring { self.setPhoneScreen(on: false) }
+                }
             }
         }
     }
@@ -246,6 +250,13 @@ final class MirrorSession: @unchecked Sendable {
     func sendClipboard(_ text: String) {
         clipboardSequence += 1
         send(ControlMessage.setClipboard(sequence: clipboardSequence, text: text, paste: false))
+    }
+
+    /// 开关手机屏幕（息屏镜像）。只在出画面后有效；停止镜像时手机端会自己把屏幕恢复点亮。
+    @MainActor
+    func setPhoneScreen(on: Bool) {
+        guard state == .streaming else { return }
+        send(ControlMessage.setDisplayPower(on: on))
     }
 
     /// 发送一个 Android 系统键（返回/主页/多任务等），按下 + 抬起。

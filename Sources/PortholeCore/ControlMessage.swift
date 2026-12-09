@@ -78,6 +78,11 @@ public enum ControlMessage {
         [8, copyKey]
     }
 
+    /// 开关手机屏幕（type=10）：`[type][on u8]`。关掉后手机屏幕变黑，但手机没有休眠，镜像和操作照常。
+    public static func setDisplayPower(on: Bool) -> [UInt8] {
+        [10, on ? 1 : 0]
+    }
+
     /// 设置设备剪贴板（type=9）：`[type][sequence u64be][paste 1B][text_len u32be][text utf8]`。
     public static func setClipboard(sequence: UInt64, text: String, paste: Bool) -> [UInt8] {
         let bytes = Array(text.utf8)

@@ -46,6 +46,7 @@
 - 手机连上就自动弹出镜像窗口，USB 和 WiFi 都能用
 - 三档清晰度（流畅 / 平衡 / 清晰），每台手机可以单独设置
 - 手机息屏、拔插数据线后自动恢复画面
+- 息屏镜像：镜像时关掉手机屏幕，在 Mac 上照常看和操作
 
 **操作**
 - 鼠标点击、拖动、滚动；右键返回，中键回主页
@@ -92,6 +93,7 @@ brew install --cask wangzan101/tap/porthole
 | 返回 | 鼠标右键，或 <kbd>⌘</kbd><kbd>[</kbd> |
 | 主页 | 鼠标中键，或 <kbd>⇧</kbd><kbd>⌘</kbd><kbd>H</kbd> |
 | 多任务 | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>R</kbd> |
+| 息屏镜像 开 / 关 | <kbd>⇧</kbd><kbd>⌘</kbd><kbd>O</kbd> |
 | 重新连接 | <kbd>⌘</kbd><kbd>R</kbd> |
 | 打开控制台 | <kbd>⌘</kbd><kbd>1</kbd> 或 <kbd>⌘</kbd><kbd>,</kbd> |
 

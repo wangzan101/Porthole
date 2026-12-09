@@ -11,6 +11,14 @@ enum AppPreferences {
         set { UserDefaults.standard.set(newValue, forKey: autoMirrorKey) }
     }
 
+    private static let screenOffKey = "screenOffWhileMirroring"
+
+    /// 息屏镜像：镜像期间关掉手机屏幕（手机不休眠，Mac 上照常看和操作）。默认关。
+    static var screenOffWhileMirroring: Bool {
+        get { UserDefaults.standard.bool(forKey: screenOffKey) }
+        set { UserDefaults.standard.set(newValue, forKey: screenOffKey) }
+    }
+
     private static let scrollSpeedKey = "scrollSpeed"
 
     /// 镜像窗口里的滚动速度：滑块位置 `[-2, 1]`，0 为默认（见 `ScrollSpeed`）。

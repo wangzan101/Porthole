@@ -36,6 +36,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         hubModel.onNavKey = { [weak self] serial, keycode in self?.sessions[serial]?.sendAndroidKey(keycode) }
         hubModel.onVideoConfigChanged = { [weak self] key in self?.applyVideoConfigChange(key) }
         hubModel.onUsbAttached = { [weak self] devices in self?.autoMirror(devices) }
+        hubModel.onScreenOffChanged = { [weak self] off in
+            self?.sessions.values.forEach { $0.setPhoneScreen(on: !off) }
+        }
         consoleWindowController = ConsoleWindowController(model: hubModel)
         statusItemController = StatusItemController(model: hubModel)
         statusItemController.onShowConsole = { [weak self] in self?.showConsole() }
@@ -190,6 +193,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func navHome() { focusedSession?.sendAndroidKey(KeycodeMap.home) }
     @objc func navRecents() { focusedSession?.sendAndroidKey(KeycodeMap.appSwitch) }
 
+    /// 息屏镜像开关（和控制台「通用」里的是同一个）。
+    @objc func toggleScreenOff() {
+        hubModel.screenOffWhileMirroring.toggle()
+    }
+
     @objc func showAbout() {
         NSApp.orderFrontStandardAboutPanel(nil)
     }
@@ -205,6 +213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return focusedSession != nil
         case #selector(disconnectAllAction):
             return !sessions.isEmpty
+        case #selector(toggleScreenOff):
+            menuItem.state = hubModel.screenOffWhileMirroring ? .on : .off
+            return true
         default:
             return true
         }
@@ -245,6 +256,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         deviceMenu.addItem(item("返回", #selector(navBack), "["))
         deviceMenu.addItem(item("主页", #selector(navHome), "h", [.command, .shift]))
         deviceMenu.addItem(item("多任务", #selector(navRecents), "r", [.command, .shift]))
+        deviceMenu.addItem(.separator())
+        deviceMenu.addItem(item("息屏镜像", #selector(toggleScreenOff), "o", [.command, .shift]))
         deviceMenu.addItem(.separator())
         deviceMenu.addItem(item("重新连接", #selector(reconnectActive), "r"))
         deviceMenu.addItem(item("断开连接", #selector(disconnectActive)))

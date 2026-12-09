@@ -36,6 +36,16 @@ final class HubModel {
     var autoMirrorUsb = AppPreferences.autoMirrorUsb {
         didSet { AppPreferences.autoMirrorUsb = autoMirrorUsb }
     }
+    /// 息屏镜像：镜像期间关掉手机屏幕（所有手机共用，立刻生效）。
+    var screenOffWhileMirroring = AppPreferences.screenOffWhileMirroring {
+        didSet {
+            guard screenOffWhileMirroring != oldValue else { return }
+            AppPreferences.screenOffWhileMirroring = screenOffWhileMirroring
+            onScreenOffChanged?(screenOffWhileMirroring)
+        }
+    }
+    /// 息屏镜像开关变了（新值）。
+    @ObservationIgnored var onScreenOffChanged: ((Bool) -> Void)?
     /// 每天自动检查新版本。
     var autoCheckUpdates = AppPreferences.autoCheckUpdates {
         didSet { AppPreferences.autoCheckUpdates = autoCheckUpdates }

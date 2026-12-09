@@ -81,6 +81,13 @@ import Testing
         #expect(msg == [9, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 1, 0x41])
     }
 
+    // MARK: - 手机屏幕开关
+
+    @Test func setDisplayPower() {
+        #expect(ControlMessage.setDisplayPower(on: false) == [10, 0])
+        #expect(ControlMessage.setDisplayPower(on: true) == [10, 1])
+    }
+
     @Test func setClipboardEmpty() {
         let msg = ControlMessage.setClipboard(sequence: 0, text: "", paste: false)
         #expect(msg == [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])

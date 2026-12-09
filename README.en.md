@@ -218,13 +218,6 @@ Signing, notarization and DMG creation are covered in the [distribution guide](d
 
 Issues and pull requests are welcome. Logic that doesn't depend on the UI, such as protocol encoding and device parsing, lives in `PortholeCore` with unit tests; please run `swift test` before submitting. For bigger features, it's best to open an issue to discuss first.
 
-## Acknowledgements
-
-- [scrcpy](https://github.com/Genymobile/scrcpy) (Genymobile): Porthole's phone side runs entirely on scrcpy-server. This project wouldn't exist without it.
-- [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools): the bundled adb.
-
 ## License
 
 Porthole is released under the [Apache License 2.0](LICENSE). The bundled scrcpy-server and adb are also under the Apache License 2.0; see [Resources/LICENSE](Resources/LICENSE).
-
-Porthole is an independent project and is not affiliated with Apple, Google or Genymobile. iPhone is a trademark of Apple Inc. Android is a trademark of Google LLC.

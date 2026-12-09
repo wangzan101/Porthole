@@ -215,13 +215,6 @@ bash scripts/package.sh
 
 欢迎提 Issue 和 Pull Request。协议编解码、设备解析这类不依赖界面的逻辑都放在 `PortholeCore` 里，配有单元测试，提交前请先跑一遍 `swift test`。改动较大的功能，建议先开 Issue 聊一下。
 
-## 致谢
-
-- [scrcpy](https://github.com/Genymobile/scrcpy)（Genymobile）：Porthole 的手机端完全使用 scrcpy-server，没有它就没有这个项目。
-- [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)：内置的 adb。
-
 ## 许可
 
 Porthole 以 [Apache License 2.0](LICENSE) 发布。内置的 scrcpy-server 和 adb 同样使用 Apache License 2.0，说明见 [Resources/LICENSE](Resources/LICENSE)。
-
-Porthole 是独立项目，与 Apple、Google、Genymobile 没有关联。iPhone 是 Apple Inc. 的商标，Android 是 Google LLC 的商标。

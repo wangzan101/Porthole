@@ -7,6 +7,7 @@ import PortholeCore
 final class StatusItemController: NSObject, NSMenuDelegate {
     var onShowConsole: (() -> Void)?
     var onDisconnectAll: (() -> Void)?
+    var onCheckForUpdates: (() -> Void)?
 
     private let model: HubModel
     private let statusItem: NSStatusItem
@@ -85,6 +86,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         disconnectAll.isEnabled = !model.sessionStates.isEmpty
         menu.addItem(disconnectAll)
         menu.addItem(.separator())
+        menu.addItem(action("检查更新…", #selector(checkForUpdates)))
         menu.addItem(NSMenuItem(title: "退出 Porthole", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
     }
 
@@ -128,4 +130,5 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func showConsole() { onShowConsole?() }
     @objc private func disconnectAll() { onDisconnectAll?() }
+    @objc private func checkForUpdates() { onCheckForUpdates?() }
 }

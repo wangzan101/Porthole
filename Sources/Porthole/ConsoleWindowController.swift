@@ -215,7 +215,7 @@ struct ConsoleView: View {
     }
 }
 
-/// 通用：自动镜像 + 滚动速度。
+/// 通用：自动镜像 + 自动检查更新 + 滚动速度。
 private struct GeneralGroup: View {
     @Bindable var model: HubModel
     @State private var dragging = false
@@ -224,6 +224,12 @@ private struct GeneralGroup: View {
         SettingsGroup {
             GroupRow(title: "插上 USB 时自动开始镜像") {
                 Toggle("插上 USB 时自动开始镜像", isOn: $model.autoMirrorUsb)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
+            GroupRow(title: "自动检查更新", subtitle: "每天一次，有新版本时提醒") {
+                Toggle("自动检查更新", isOn: $model.autoCheckUpdates)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .labelsHidden()

@@ -5,7 +5,7 @@
 #   <DMG_SHA256> → scripts/release.sh 最后打印的 sha256
 
 cask "porthole" do
-  version "0.1.0"
+  version "1.0.0"
   sha256 "<DMG_SHA256>"
 
   url "https://github.com/wangzan101/Porthole/releases/download/v#{version}/Porthole.dmg"
@@ -13,6 +13,8 @@ cask "porthole" do
   desc "Mirror and control Android phones over USB or Wi-Fi"
   homepage "https://github.com/wangzan101/Porthole"
 
+  # App 内置自动更新，brew upgrade 不再和它抢着替换。
+  auto_updates true
   depends_on macos: ">= :sequoia"
 
   app "Porthole.app"

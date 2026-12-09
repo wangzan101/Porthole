@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var consoleWindowController: ConsoleWindowController!
     private var statusItemController: StatusItemController!
     private var clipboardMonitor: ClipboardMonitor!
+    private let updateChecker = UpdateChecker()
     /// serial → 会话。
     private var sessions: [String: MirrorSession] = [:]
     /// 最近获得焦点的会话 serial。
@@ -39,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         statusItemController = StatusItemController(model: hubModel)
         statusItemController.onShowConsole = { [weak self] in self?.showConsole() }
         statusItemController.onDisconnectAll = { [weak self] in self?.disconnectAll() }
+        statusItemController.onCheckForUpdates = { [weak self] in self?.checkForUpdates() }
 
         // 剪贴板双向同步：Mac 复制 → 焦点会话；任一手机复制 → Mac。
         clipboardMonitor = ClipboardMonitor()
@@ -49,6 +51,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         observeConsoleVisibility()
         hubModel.start()
         consoleWindowController.showConsole()
+        updateChecker.isAutoCheckEnabled = { [weak self] in self?.hubModel.autoCheckUpdates ?? false }
+        updateChecker.isMirroring = { [weak self] in !(self?.sessions.isEmpty ?? true) }
+        updateChecker.start()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        updateChecker.shouldTerminate()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -185,6 +194,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.orderFrontStandardAboutPanel(nil)
     }
 
+    @objc func checkForUpdates() {
+        updateChecker.checkNow(manual: true)
+    }
+
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(disconnectActive), #selector(reconnectActive),
@@ -204,6 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         let appMenu = addSubmenu(to: mainMenu, title: appName)
         appMenu.addItem(item("关于 \(appName)", #selector(showAbout)))
+        appMenu.addItem(item("检查更新…", #selector(checkForUpdates)))
         appMenu.addItem(.separator())
         appMenu.addItem(item("设置…", #selector(showConsole), ","))
         appMenu.addItem(.separator())

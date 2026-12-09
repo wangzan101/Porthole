@@ -19,4 +19,35 @@ enum AppPreferences {
         get { ScrollSpeed.clamped(UserDefaults.standard.object(forKey: scrollSpeedKey) as? Double ?? ScrollSpeed.defaultPosition) }
         set { UserDefaults.standard.set(ScrollSpeed.clamped(newValue), forKey: scrollSpeedKey) }
     }
+
+    // MARK: - 自动更新
+
+    private static let autoCheckUpdatesKey = "autoCheckUpdates"
+    private static let lastUpdateCheckKey = "lastUpdateCheck"
+    private static let skippedUpdateVersionKey = "skippedUpdateVersion"
+
+    /// 每天自动检查一次新版本。默认开。
+    static var autoCheckUpdates: Bool {
+        get { UserDefaults.standard.object(forKey: autoCheckUpdatesKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: autoCheckUpdatesKey) }
+    }
+
+    /// 上次成功拿到 Release 信息的时间。
+    static var lastUpdateCheck: Date? {
+        get { UserDefaults.standard.object(forKey: lastUpdateCheckKey) as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: lastUpdateCheckKey) }
+    }
+
+    /// 用户点了「跳过这个版本」的版本号。
+    static var skippedUpdateVersion: String? {
+        get { UserDefaults.standard.string(forKey: skippedUpdateVersionKey) }
+        set { UserDefaults.standard.set(newValue, forKey: skippedUpdateVersionKey) }
+    }
+
+    /// 查新版本的地址。默认是 GitHub 最新 Release；`defaults write <bundle id> UpdateFeedURL <url>`
+    /// 可临时指向别处（端到端测试用本地文件）。换了地址也一样要过签名和公证校验，所以不会因此装上别人的东西。
+    static var updateFeedURL: URL {
+        if let s = UserDefaults.standard.string(forKey: "UpdateFeedURL"), let u = URL(string: s) { return u }
+        return URL(string: "https://api.github.com/repos/wangzan101/Porthole/releases/latest")!
+    }
 }

@@ -36,6 +36,10 @@ final class HubModel {
     var autoMirrorUsb = AppPreferences.autoMirrorUsb {
         didSet { AppPreferences.autoMirrorUsb = autoMirrorUsb }
     }
+    /// 每天自动检查新版本。
+    var autoCheckUpdates = AppPreferences.autoCheckUpdates {
+        didSet { AppPreferences.autoCheckUpdates = autoCheckUpdates }
+    }
     /// 滚动速度滑块位置（所有手机共用，立刻生效）。
     var scrollSpeed = AppPreferences.scrollSpeed {
         didSet { AppPreferences.scrollSpeed = scrollSpeed }

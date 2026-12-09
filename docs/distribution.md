@@ -72,7 +72,10 @@ bash scripts/release.sh
 
 ## 3. 上 GitHub Release + Homebrew cask
 
-1. 在 GitHub 建 Release（tag `v0.1.0`），上传 `dist/Porthole.dmg`。
+1. 在 GitHub 建 Release，上传 `dist/Porthole.dmg`。App 内自动更新就是读这个 Release，所以有两条硬约定：
+   - **tag 必须是 `v<版本号>`**（和 `Info.plist.template` 的 `CFBundleShortVersionString` 一致，如 `v1.0.1`）；
+   - **附件文件名必须是 `Porthole.dmg`**；
+   - Release 说明会原样显示在用户的更新弹窗里，写给用户看；草稿和预发布不会推送给用户。
 2. 把 `release.sh` 打印的 sha256 填进 `packaging/Homebrew/porthole.rb` 的占位。
 3. 把该文件提交到 `homebrew/homebrew-cask`（或自建 tap），用户即可：
 

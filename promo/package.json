@@ -1,0 +1,20 @@
+{
+  "name": "porthole-promo",
+  "private": true,
+  "description": "Porthole 社媒宣传短片（Remotion）",
+  "scripts": {
+    "studio": "remotion studio",
+    "render:vertical": "remotion render PromoVertical out/porthole-promo-9x16.mp4",
+    "render:landscape": "remotion render PromoLandscape out/porthole-promo-16x9.mp4"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.549",
+    "react": "19.1.1",
+    "react-dom": "19.1.1",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.12",
+    "typescript": "5.9.2"
+  }
+}

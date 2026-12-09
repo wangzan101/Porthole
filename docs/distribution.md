@@ -63,7 +63,7 @@ bash scripts/release.sh
 
 1. `package.sh`：arm64 和 x86_64 各编一份 release，`lipo` 成通用版，组装 `dist/Porthole.app`，拷入 `adb`、`scrcpy-server.jar`、`LICENSE`、`AppIcon.icns`（改了图标设计后跑 `scripts/make-icon.sh` 重新生成）和 `Info.plist`；
 2. `sign.sh`：自动找钥匙串里的 Developer ID 证书（也可用 `DEV_ID_IDENTITY` 指定），先签内嵌 `adb` 再签 app（hardened runtime + 时间戳）→ 提交公证 → 装订票据；
-3. `make-dmg.sh`：做带 `/Applications` 软链的 DMG；
+3. `make-dmg.sh`：做 DMG，打开是带背景图的安装窗口，把 Porthole 拖到旁边的「应用程序」即可。背景图由 `make-dmg-background.swift` 画，布局在 `dmg-settings.py`，用 dmgbuild 1.6.5 打包（第一次运行时自动装进 `.build/dmgbuild-venv`）。`build-dmg.py` 修正了背景书签，否则 macOS 26 不显示背景；
 4. DMG 本身签名 → 公证 → 装订，最后用 `spctl` 按 Gatekeeper 的视角校验 app 和 DMG。
 
 公证没通过时脚本会把苹果返回的日志打出来再退出。

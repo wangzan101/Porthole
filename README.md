@@ -56,9 +56,9 @@
 
 **系统要求**：macOS 15 Sequoia 或更新、Apple 芯片（M 系列）的 Mac；Android 5.0 或更新的手机。
 
-> [!NOTE]
-> 第一个正式版还在准备中。发布后从 [Releases](../../releases/latest) 下载 `Porthole.dmg`，拖进「应用程序」就能用。
-> 在那之前，可以按 [从源码构建](#从源码构建) 自己编一个。
+从 [Releases](../../releases/latest) 下载 `Porthole.dmg`，打开后把 Porthole 拖到「应用程序」就装好了。安装包已签名并通过 Apple 公证，第一次打开不会有安全警告。
+
+以后有新版本，Porthole 会自己提醒，点「立即更新」就会自动下载、替换并重新打开。也可以随时从菜单栏点「检查更新…」。
 
 ## 快速上手
 

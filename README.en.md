@@ -11,13 +11,13 @@ Use your phone without picking it up: reply to messages, use your apps, type and
 <a href="https://github.com/wangzan101/Porthole/releases/latest/download/Porthole.dmg">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/download-en-dark.png">
-    <img src="docs/images/download-en-light.png" alt="Download for Mac" width="240" height="56">
+    <img src="docs/images/download-en-light.png" alt="Download for Mac" width="320">
   </picture>
 </a>
 
-<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wangzan101/Porthole?label=latest&color=1D1D1F" alt="Latest release" align="center"></a>&nbsp; macOS 15 or later · Apple silicon · Notarized by Apple · Free and open source
+<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wangzan101/Porthole?label=latest&labelColor=3A3A3C&color=1D1D1F" alt="Latest release"></a> <img src="https://img.shields.io/badge/macOS-15%2B-1D1D1F?logo=apple&logoColor=white&labelColor=3A3A3C&color=1D1D1F" alt="macOS 15+"> <img src="https://img.shields.io/badge/chip-Apple_silicon-1D1D1F?labelColor=3A3A3C&color=1D1D1F" alt="Apple silicon"> <a href="LICENSE"><img src="https://img.shields.io/badge/open_source-Apache_2.0-1D1D1F?labelColor=3A3A3C&color=1D1D1F" alt="Apache 2.0"></a>
 
-Or install with Homebrew: `brew install --cask wangzan101/tap/porthole`
+<sub>Or install with Homebrew: <code>brew install --cask wangzan101/tap/porthole</code></sub>
 
 [简体中文](README.md) · English
 

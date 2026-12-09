@@ -11,13 +11,13 @@
 <a href="https://github.com/wangzan101/Porthole/releases/latest/download/Porthole.dmg">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/download-dark.png">
-    <img src="docs/images/download-light.png" alt="下载 Mac 版" width="240" height="56">
+    <img src="docs/images/download-light.png" alt="下载 Mac 版" width="320">
   </picture>
 </a>
 
-<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wangzan101/Porthole?label=%E6%9C%80%E6%96%B0%E7%89%88&color=1D1D1F" alt="最新版本" align="center"></a>&nbsp; macOS 15 或更新 · Apple 芯片 · 已通过 Apple 公证 · 免费开源
+<a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/wangzan101/Porthole?label=%E6%9C%80%E6%96%B0%E7%89%88&labelColor=3A3A3C&color=1D1D1F" alt="最新版本"></a> <img src="https://img.shields.io/badge/macOS-15%2B-1D1D1F?logo=apple&logoColor=white&labelColor=3A3A3C&color=1D1D1F" alt="macOS 15+"> <img src="https://img.shields.io/badge/%E8%8A%AF%E7%89%87-Apple_M_%E7%B3%BB%E5%88%97-1D1D1F?labelColor=3A3A3C&color=1D1D1F" alt="Apple 芯片"> <a href="LICENSE"><img src="https://img.shields.io/badge/%E5%BC%80%E6%BA%90-Apache_2.0-1D1D1F?labelColor=3A3A3C&color=1D1D1F" alt="Apache 2.0"></a>
 
-或用 Homebrew 安装：`brew install --cask wangzan101/tap/porthole`
+<sub>或用 Homebrew 安装：<code>brew install --cask wangzan101/tap/porthole</code></sub>
 
 简体中文 · [English](README.en.md)
 

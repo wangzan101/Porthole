@@ -46,6 +46,14 @@ final class HubModel {
     }
     /// 息屏镜像开关变了（新值）。
     @ObservationIgnored var onScreenOffChanged: ((Bool) -> Void)?
+    /// 查到的新版本（nil = 没有）：控制台顶部的提示条、菜单栏和镜像窗口的小圆点都看它。
+    var availableUpdate: (version: String, notes: String)?
+    /// 点了「更新」：直接下载安装。
+    @ObservationIgnored var onInstallUpdate: (() -> Void)?
+    /// 点了提示条上的关闭：跳过这个版本。
+    @ObservationIgnored var onSkipUpdate: (() -> Void)?
+    /// 设备列表刚更新完（更新重开后用来接回之前的镜像）。
+    @ObservationIgnored var onDevicesUpdated: (() -> Void)?
     /// 每天自动检查新版本。
     var autoCheckUpdates = AppPreferences.autoCheckUpdates {
         didSet { AppPreferences.autoCheckUpdates = autoCheckUpdates }
@@ -148,6 +156,7 @@ final class HubModel {
                 .filter { !switchingToWifi.contains($0.serial) }
             if !fresh.isEmpty { onUsbAttached?(fresh) }
         }
+        onDevicesUpdated?()
     }
 
     private func regroup() {

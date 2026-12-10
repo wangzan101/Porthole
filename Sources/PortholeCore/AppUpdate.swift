@@ -44,7 +44,7 @@ public struct ReleaseInfo: Equatable, Sendable {
 
     public let version: AppVersion
     public let dmgURL: URL
-    /// Release 说明，原样显示在更新弹窗里。
+    /// Release 说明，原样显示给用户（控制台的「更新内容」和手动检查的弹窗）。
     public let notes: String
     /// Release 网页，下载不了或不能原地替换时给用户打开。
     public let pageURL: URL
@@ -82,10 +82,10 @@ public enum UpdatePolicy {
         return elapsed < 0 || elapsed >= checkInterval
     }
 
-    /// 自动检查要满足：开关开着、到时间了、而且没有手机在镜像。
-    /// 镜像时弹窗会抢走键盘焦点（给手机打字时一按回车就点了「立即更新」），所以等镜像结束再查。
-    public static func shouldAutoCheck(enabled: Bool, mirroring: Bool, lastCheck: Date?, now: Date) -> Bool {
-        enabled && !mirroring && isCheckDue(lastCheck: lastCheck, now: now)
+    /// 自动检查要满足：开关开着、到时间了。镜像时也照常查：自动检查是静默的，
+    /// 查到新版只在控制台、菜单栏和镜像窗口上留个提示，不弹窗、不抢键盘。
+    public static func shouldAutoCheck(enabled: Bool, lastCheck: Date?, now: Date) -> Bool {
+        enabled && isCheckDue(lastCheck: lastCheck, now: now)
     }
 
     /// 比当前高才提醒；用户跳过的那个版本只在自动检查时不提醒，手动点「检查更新」照样提示。

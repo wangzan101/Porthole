@@ -13,6 +13,16 @@ final class NavigationBar: NSView {
     private static let buttonWidth: CGFloat = 30
     private static let trailingPadding: CGFloat = 6
 
+    /// 有新版本时在 ⚙️ 右上角显示一个小圆点（点 ⚙️ 打开控制台，顶部就是更新提示）。
+    var showsUpdateBadge = false {
+        didSet {
+            badge.isHidden = !showsUpdateBadge
+            settingsButton?.toolTip = showsUpdateBadge ? "设置（有新版本）" : "设置"
+        }
+    }
+    private let badge = NSView()
+    private weak var settingsButton: NSButton?
+
     init() {
         let buttons = [("chevron.left", "返回"), ("house", "主页"),
                        ("square.on.square", "多任务"), ("gearshape", "设置")]
@@ -37,6 +47,22 @@ final class NavigationBar: NSView {
             stack.bottomAnchor.constraint(equalTo: bottomAnchor),
             stack.leadingAnchor.constraint(equalTo: leadingAnchor),
             stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.trailingPadding),
+        ])
+
+        // 更新小圆点：叠在 ⚙️ 图标右上角，不挡点击。
+        let settings = views[3]
+        settingsButton = settings
+        badge.wantsLayer = true
+        badge.layer?.backgroundColor = NSColor.systemRed.cgColor
+        badge.layer?.cornerRadius = 3
+        badge.isHidden = true
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(badge, positioned: .above, relativeTo: stack)
+        NSLayoutConstraint.activate([
+            badge.widthAnchor.constraint(equalToConstant: 6),
+            badge.heightAnchor.constraint(equalToConstant: 6),
+            badge.centerXAnchor.constraint(equalTo: settings.centerXAnchor, constant: 8),
+            badge.centerYAnchor.constraint(equalTo: settings.centerYAnchor, constant: -7),
         ])
     }
 

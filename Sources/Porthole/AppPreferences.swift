@@ -52,6 +52,17 @@ enum AppPreferences {
         set { UserDefaults.standard.set(newValue, forKey: skippedUpdateVersionKey) }
     }
 
+    private static let resumeMirrorsKey = "resumeMirrorsAfterUpdate"
+
+    /// 更新重开前正在镜像的手机（serial），重开后自动接回；读一次就清掉。
+    static var resumeMirrorsAfterUpdate: [String] {
+        get { UserDefaults.standard.stringArray(forKey: resumeMirrorsKey) ?? [] }
+        set {
+            if newValue.isEmpty { UserDefaults.standard.removeObject(forKey: resumeMirrorsKey) }
+            else { UserDefaults.standard.set(newValue, forKey: resumeMirrorsKey) }
+        }
+    }
+
     /// 查新版本的地址。默认是 GitHub 最新 Release；`defaults write <bundle id> UpdateFeedURL <url>`
     /// 可临时指向别处（端到端测试用本地文件）。换了地址也一样要过签名和公证校验，所以不会因此装上别人的东西。
     static var updateFeedURL: URL {

@@ -94,12 +94,12 @@ import Testing
 
     // MARK: - 自动检查时机
 
-    @Test func autoCheckWaitsWhileMirroring() {
+    @Test func autoCheckRules() {
         let now = Date()
-        #expect(UpdatePolicy.shouldAutoCheck(enabled: true, mirroring: false, lastCheck: nil, now: now))
-        #expect(!UpdatePolicy.shouldAutoCheck(enabled: true, mirroring: true, lastCheck: nil, now: now))
-        #expect(!UpdatePolicy.shouldAutoCheck(enabled: false, mirroring: false, lastCheck: nil, now: now))
-        #expect(!UpdatePolicy.shouldAutoCheck(enabled: true, mirroring: false, lastCheck: now, now: now))
+        #expect(UpdatePolicy.shouldAutoCheck(enabled: true, lastCheck: nil, now: now))
+        #expect(!UpdatePolicy.shouldAutoCheck(enabled: false, lastCheck: nil, now: now))
+        #expect(!UpdatePolicy.shouldAutoCheck(enabled: true, lastCheck: now, now: now))
+        #expect(UpdatePolicy.shouldAutoCheck(enabled: true, lastCheck: now.addingTimeInterval(-25 * 3600), now: now))
     }
 
     // MARK: - 残留清理

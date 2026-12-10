@@ -92,6 +92,12 @@ final class MirrorSession: @unchecked Sendable {
         conn.cleanup()
     }
 
+    /// 有新版本时在标题栏 ⚙️ 上显示小圆点。
+    @MainActor
+    func setUpdateBadge(_ shown: Bool) {
+        windowController.navBar.showsUpdateBadge = shown
+    }
+
     /// 窗口当前是否为键盘焦点。
     @MainActor var isKey: Bool { windowController.window?.isKeyWindow == true }
 

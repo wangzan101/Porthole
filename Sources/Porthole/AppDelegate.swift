@@ -21,6 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let thumbnailQueue = DispatchQueue(label: "porthole.thumbnail", qos: .utility)
     /// 每台手机上次做缩略图用的帧：画面没变（手机不发新帧）就不重做。
     private var thumbnailSources: [String: CVPixelBuffer] = [:]
+    /// 更新重开后要接回的镜像（serial）；启动后一小段时间内设备上线就自动连，过时作废。
+    private var pendingResume = Set(AppPreferences.resumeMirrorsAfterUpdate)
 
     private var focusedSession: MirrorSession? {
         if let s = sessions.values.first(where: \.isKey) { return s }
@@ -55,8 +57,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         hubModel.start()
         consoleWindowController.showConsole()
         updateChecker.isAutoCheckEnabled = { [weak self] in self?.hubModel.autoCheckUpdates ?? false }
-        updateChecker.isMirroring = { [weak self] in !(self?.sessions.isEmpty ?? true) }
+        updateChecker.onAvailableChanged = { [weak self] release in self?.updateAvailabilityChanged(release) }
+        updateChecker.onWillRelaunch = { [weak self] in
+            AppPreferences.resumeMirrorsAfterUpdate = self.map { Array($0.sessions.keys) } ?? []
+        }
+        hubModel.onInstallUpdate = { [weak self] in self?.updateChecker.installAvailable() }
+        hubModel.onSkipUpdate = { [weak self] in self?.updateChecker.skipAvailable() }
         updateChecker.start()
+        startResumingMirrors()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -98,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         session.onFocus = { [weak self] in self?.focusedSerial = serial }
         session.onDeviceClipboard = { [weak self] text in self?.clipboardMonitor.setFromDevice(text) }
         session.onOpenSettings = { [weak self] in self?.consoleWindowController.showConsole(focusing: serial) }
+        session.setUpdateBadge(hubModel.availableUpdate != nil)
         sessions[serial] = session
         focusedSerial = serial
         hubModel.sessionStates[serial] = session.state
@@ -114,6 +123,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             print("[auto] 插入 USB 设备 \(d.serial)，自动镜像")
             connect(d)
         }
+    }
+
+    // MARK: - 更新
+
+    /// 查到（或不再有）新版本：控制台提示条、菜单栏图标、各镜像窗口 ⚙️ 上的小圆点一起变。
+    private func updateAvailabilityChanged(_ release: ReleaseInfo?) {
+        hubModel.availableUpdate = release.map { (version: $0.version.description, notes: $0.notes) }
+        for s in sessions.values { s.setUpdateBadge(release != nil) }
+    }
+
+    /// 更新重开后把之前在镜像的手机接回来：设备列表里一出现在线的就连。只等 30 秒，免得很久以后突然自己开镜像。
+    private func startResumingMirrors() {
+        AppPreferences.resumeMirrorsAfterUpdate = []
+        guard !pendingResume.isEmpty else { return }
+        hubModel.onDevicesUpdated = { [weak self] in self?.resumeMirrors() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            self?.pendingResume.removeAll()
+            self?.hubModel.onDevicesUpdated = nil
+        }
+    }
+
+    private func resumeMirrors() {
+        for d in hubModel.devices where d.isOnline && pendingResume.contains(d.serial) {
+            pendingResume.remove(d.serial)
+            print("[update] 更新后接回镜像 \(d.serial)")
+            connect(d)
+        }
+        if pendingResume.isEmpty { hubModel.onDevicesUpdated = nil }
     }
 
     private func disconnectAll() {
@@ -202,8 +239,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.orderFrontStandardAboutPanel(nil)
     }
 
+    /// 已经查到新版时直接更新（菜单项这时显示「更新到 X…」），否则手动检查一次。
     @objc func checkForUpdates() {
-        updateChecker.checkNow(manual: true)
+        if updateChecker.available != nil { updateChecker.installAvailable() } else { updateChecker.checkNow(manual: true) }
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -213,6 +251,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return focusedSession != nil
         case #selector(disconnectAllAction):
             return !sessions.isEmpty
+        case #selector(checkForUpdates):
+            menuItem.title = hubModel.availableUpdate.map { "更新到 \($0.version)…" } ?? "检查更新…"
+            return true
         case #selector(toggleScreenOff):
             menuItem.state = hubModel.screenOffWhileMirroring ? .on : .off
             return true

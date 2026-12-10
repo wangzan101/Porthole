@@ -32,13 +32,15 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     private func updateIcon() {
-        statusItem.button?.image = Self.icon(mirroring: !model.sessionStates.isEmpty)
+        statusItem.button?.image = Self.icon(mirroring: !model.sessionStates.isEmpty,
+                                             updateAvailable: model.availableUpdate != nil)
     }
 
     /// 与 App 图标同一图形的单色模板图：圆环是舷窗，窗里偏右下一个圆点。
     /// 平时是描边圆环加实心点；镜像中整个圆填实、圆点镂空，像 circle / circle.fill 的关系。
     /// 设为模板图后由系统按菜单栏深浅着色。比例取自 scripts/make-icon.swift。
-    static func icon(mirroring: Bool) -> NSImage {
+    /// 有新版本时右上角多一个小圆点。
+    static func icon(mirroring: Bool, updateAvailable: Bool = false) -> NSImage {
         let side = 18.0
         let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { _ in
             let c = side / 2
@@ -60,10 +62,18 @@ final class StatusItemController: NSObject, NSMenuDelegate {
                 ring.stroke()
                 NSBezierPath(ovalIn: dotRect).fill()
             }
+            if updateAvailable {
+                // 先擦出一圈空隙再画点，和圆环分开，小尺寸下也看得清。
+                let r = 2.6, cx = side - r - 0.2, cy = r + 0.2
+                NSGraphicsContext.current?.compositingOperation = .clear
+                NSBezierPath(ovalIn: NSRect(x: cx - r - 1.2, y: cy - r - 1.2, width: (r + 1.2) * 2, height: (r + 1.2) * 2)).fill()
+                NSGraphicsContext.current?.compositingOperation = .sourceOver
+                NSBezierPath(ovalIn: NSRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)).fill()
+            }
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = mirroring ? "Porthole（镜像中）" : "Porthole"
+        image.accessibilityDescription = (mirroring ? "Porthole（镜像中）" : "Porthole") + (updateAvailable ? "，有新版本" : "")
         return image
     }
 
@@ -86,7 +96,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         disconnectAll.isEnabled = !model.sessionStates.isEmpty
         menu.addItem(disconnectAll)
         menu.addItem(.separator())
-        menu.addItem(action("检查更新…", #selector(checkForUpdates)))
+        menu.addItem(action(model.availableUpdate.map { "更新到 \($0.version)…" } ?? "检查更新…", #selector(checkForUpdates)))
         menu.addItem(NSMenuItem(title: "退出 Porthole", action: #selector(NSApplication.terminate(_:)), keyEquivalent: ""))
     }
 

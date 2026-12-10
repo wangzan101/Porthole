@@ -73,7 +73,7 @@ Or install it with [Homebrew](https://brew.sh):
 brew install --cask wangzan101/tap/porthole
 ```
 
-When a new version comes out, Porthole tells you; click **立即更新** (Update Now) and it downloads, replaces and reopens itself. You can also check any time from the menu bar with **检查更新…** (Check for Updates…).
+When a new version comes out, a notice appears at the top of the console, and a small dot shows on the menu bar icon and on the ⚙️ in mirror windows. Click **更新** (Update) and Porthole downloads, replaces and reopens itself, then picks the phones you were mirroring back up. You can also check any time from the menu bar with **检查更新…** (Check for Updates…).
 
 > [!IMPORTANT]
 > The app's interface is currently in Chinese only. An English interface is on the [roadmap](#roadmap); the Chinese labels you'll need are given below.

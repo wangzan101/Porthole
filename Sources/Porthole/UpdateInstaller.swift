@@ -17,6 +17,8 @@ final class UpdateInstaller: NSObject {
     private var downloadTask: URLSessionDownloadTask?
     private var progressObservation: NSKeyValueObservation?
     private var workDir: URL?
+    /// 新版本已就位、马上要退出重开时调用一次。
+    var onWillRelaunch: (() -> Void)?
 
     func bringToFront() {
         NSApp.activate()
@@ -132,6 +134,7 @@ final class UpdateInstaller: NSObject {
                 fail("无法完成更新", "\(error.localizedDescription)\n你现在的版本不受影响。", release)
                 return
             }
+            onWillRelaunch?()
             // 脚本等这个进程退出后再替换；正常退出流程会断开所有镜像。
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { NSApp.terminate(nil) }
         }

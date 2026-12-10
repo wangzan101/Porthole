@@ -1,14 +1,24 @@
 import AppKit
 import PortholeCore
 
-/// 自动更新的「查」和「问」：定时去 GitHub 看最新 Release，有新版弹窗问用户，同意了交给 UpdateInstaller。
-/// 自动检查失败（断网、限流）不打扰用户；手动「检查更新…」才把结果和错误说出来。
+/// 自动更新的「查」和「问」：定时去 GitHub 看最新 Release，同意更新后交给 UpdateInstaller。
+/// 自动检查是静默的：查到新版只通过 `onAvailableChanged` 告诉界面（控制台提示条、菜单栏和镜像窗口的小圆点），
+/// 不弹窗，所以镜像时也照常查。失败（断网、限流）不打扰用户；手动「检查更新…」才弹窗说结果和错误。
 @MainActor
 final class UpdateChecker {
     /// 控制台里「自动检查更新」开关的当前值。
     var isAutoCheckEnabled: () -> Bool = { true }
-    /// 有没有手机正在镜像：镜像时不自动弹窗，免得抢走键盘、一按回车就开始更新。
-    var isMirroring: () -> Bool = { false }
+    /// 可以更新到的新版本变了（nil = 没有，或用户跳过了这个版本）。
+    var onAvailableChanged: ((ReleaseInfo?) -> Void)?
+    /// 新版本已经准备好、马上要退出重开：让 AppDelegate 记下正在镜像的手机，重开后接回去。
+    var onWillRelaunch: (() -> Void)? {
+        get { installer.onWillRelaunch }
+        set { installer.onWillRelaunch = newValue }
+    }
+    /// 查到的、可以更新到的新版本。
+    private(set) var available: ReleaseInfo? {
+        didSet { if available != oldValue { onAvailableChanged?(available) } }
+    }
 
     static let downloadPage = URL(string: "https://github.com/wangzan101/Porthole/releases/latest")!
 
@@ -33,18 +43,32 @@ final class UpdateChecker {
         if let outcome = UpdateInstaller.cleanUpPreviousAttempt() {
             DispatchQueue.main.async { [weak self] in self?.report(outcome) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.autoCheckIfDue() }
+        // 启动后总是查一次（不看上次时间）：「有新版」的提示只存在内存里，重开后要重新查出来。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.autoCheckIfDue(force: true) }
         // 每小时看一眼是否满 24 小时，这样睡眠唤醒后、长时间挂着也能按天检查。
         timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.autoCheckIfDue() }
         }
     }
 
-    private func autoCheckIfDue() {
+    private func autoCheckIfDue(force: Bool = false) {
         guard !installer.isBusy,
-              UpdatePolicy.shouldAutoCheck(enabled: isAutoCheckEnabled(), mirroring: isMirroring(),
-                                           lastCheck: AppPreferences.lastUpdateCheck, now: Date()) else { return }
+              UpdatePolicy.shouldAutoCheck(enabled: isAutoCheckEnabled(),
+                                           lastCheck: force ? nil : AppPreferences.lastUpdateCheck, now: Date()) else { return }
         checkNow(manual: false)
+    }
+
+    /// 直接开始更新到已经查到的新版本（控制台的「更新」按钮、菜单里的「更新到 X…」）。
+    func installAvailable() {
+        guard let release = available else { checkNow(manual: true); return }
+        installer.install(release)
+    }
+
+    /// 跳过已经查到的这个版本：提示收起来，出下一个版本前不再提醒；手动「检查更新…」照样能看到。
+    func skipAvailable() {
+        guard let release = available else { return }
+        AppPreferences.skippedUpdateVersion = release.version.description
+        available = nil
     }
 
     func checkNow(manual: Bool) {
@@ -91,32 +115,28 @@ final class UpdateChecker {
             if manual { info("无法检查更新", "没有读到有效的版本信息，请稍后再试。") }
             return
         }
-        // 查的这十几秒里用户开始镜像了：这次先不弹，也不记检查时间，下个小时再来。
-        if !manual && isMirroring() { return }
         AppPreferences.lastUpdateCheck = Date()
         let current = currentVersion
         print("[update] 最新 \(release.version)，当前 \(current)")
         guard UpdatePolicy.shouldNotify(latest: release.version, current: current,
                                         skipped: AppPreferences.skippedUpdateVersion, manual: manual) else {
+            available = nil
             if manual { info("已是最新版本", "Porthole \(current) 是目前最新的版本。") }
             return
         }
-        ask(release, current: current, manual: manual)
+        available = release
+        // 自动检查到此为止：界面上已经有提示了，不弹窗打断用户。手动检查才当场问。
+        if manual { ask(release, current: current) }
     }
 
-    /// 「Porthole X 已发布」：立即更新 / 稍后 / 跳过这个版本。
-    private func ask(_ release: ReleaseInfo, current: AppVersion, manual: Bool) {
+    /// 手动检查到新版：「Porthole X 已发布」，立即更新 / 稍后 / 跳过这个版本。
+    private func ask(_ release: ReleaseInfo, current: AppVersion) {
         let alert = NSAlert()
         alert.messageText = "Porthole \(release.version) 已发布"
-        alert.informativeText = "你现在用的是 \(current)。更新时 Porthole 会退出再自动打开，正在镜像的手机会断开，设置都会保留。"
-        let update = alert.addButton(withTitle: "立即更新")
-        let later = alert.addButton(withTitle: "稍后")
+        alert.informativeText = "你现在用的是 \(current)。更新时 Porthole 会退出再自动打开，正在镜像的手机会自动接回，设置都会保留。"
+        alert.addButton(withTitle: "立即更新")
+        alert.addButton(withTitle: "稍后")
         alert.addButton(withTitle: "跳过这个版本")
-        if !manual {
-            // 自动弹出的提醒不让回车直接开始更新：用户可能正在别处打字。回车不做事，Esc 等于「稍后」。
-            update.keyEquivalent = ""
-            later.keyEquivalent = "\u{1b}"
-        }
         let notes = release.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         if !notes.isEmpty { alert.accessoryView = Self.notesView(notes) }
         NSApp.activate()
@@ -124,9 +144,9 @@ final class UpdateChecker {
         case .alertFirstButtonReturn:
             installer.install(release)
         case .alertThirdButtonReturn:
-            AppPreferences.skippedUpdateVersion = release.version.description
+            skipAvailable()
         default:
-            break  // 稍后：下一次（24 小时后）检查时再提醒
+            break  // 稍后：界面上的更新提示留着，随时可以点
         }
     }
 

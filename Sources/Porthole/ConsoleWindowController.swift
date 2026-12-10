@@ -31,6 +31,7 @@ final class ConsoleWindowController: NSWindowController, NSWindowDelegate {
             _ = model.manualError
             _ = model.notice?.text
             _ = model.sessionStates.count
+            _ = model.availableUpdate?.version
         } onChange: { [weak self] in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -88,6 +89,11 @@ struct ConsoleView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let update = model.availableUpdate {
+                UpdateBanner(version: update.version, notes: update.notes,
+                             onInstall: { model.onInstallUpdate?() }, onSkip: { model.onSkipUpdate?() })
+                    .padding(.bottom, 16)
+            }
             SectionHeader(title: "设备", note: model.entries.isEmpty ? nil : "\(model.entries.count) 台")
             deviceGroup
             noticeBanner
@@ -215,6 +221,56 @@ struct ConsoleView: View {
     }
 }
 
+/// 有新版本时控制台顶部的提示条：点「更新」直接下载安装，「更新内容」看说明，× 跳过这个版本。
+private struct UpdateBanner: View {
+    let version: String
+    let notes: String
+    let onInstall: () -> Void
+    let onSkip: () -> Void
+    @State private var showingNotes = false
+
+    private var trimmedNotes: String { notes.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.down.circle.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(Color.accentColor)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Porthole \(version) 已发布").font(.body.weight(.medium))
+                Text("更新时会重新打开，正在镜像的手机会自动接回")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if !trimmedNotes.isEmpty {
+                Button("更新内容") { showingNotes = true }
+                    .buttonStyle(.link)
+                    .popover(isPresented: $showingNotes, arrowEdge: .bottom) {
+                        ScrollView {
+                            Text(LocalizedStringKey(trimmedNotes))
+                                .font(.callout)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                        }
+                        .frame(width: 340)
+                        .frame(maxHeight: 260)
+                    }
+            }
+            Button("更新", action: onInstall)
+                .buttonStyle(.borderedProminent)
+            Button(action: onSkip) { Image(systemName: "xmark") }
+                .buttonStyle(.borderless)
+                .help("跳过这个版本")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor.opacity(0.25), lineWidth: 0.5))
+    }
+}
+
 /// 通用：自动镜像 + 自动检查更新 + 滚动速度。
 private struct GeneralGroup: View {
     @Bindable var model: HubModel
@@ -234,7 +290,7 @@ private struct GeneralGroup: View {
                     .controlSize(.small)
                     .labelsHidden()
             }
-            GroupRow(title: "自动检查更新", subtitle: "每天一次，有新版本时提醒") {
+            GroupRow(title: "自动检查更新", subtitle: "每天一次，有新版本时在这里提示") {
                 Toggle("自动检查更新", isOn: $model.autoCheckUpdates)
                     .toggleStyle(.switch)
                     .controlSize(.small)

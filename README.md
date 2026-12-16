@@ -114,6 +114,13 @@ brew install --cask wangzan101/tap/porthole
 </details>
 
 <details>
+<summary><b>打字时手机弹出软键盘</b></summary>
+
+正常情况下 Porthole 让手机以为接了一个物理键盘，软键盘不会弹。少数机型（部分三星等）系统里没有这个接口，Porthole 会自动退回普通键盘模式：打字照常，只是手机上会多出软键盘。不需要做任何设置。
+
+</details>
+
+<details>
 <summary><b>一直连不上，或者黑屏没画面</b></summary>
 
 在控制台里点这台手机的「⋯」，把视频编码换成 **H.264** 再试，个别机型的默认编码有问题。Porthole 在 10 秒内收不到画面时，会在窗口里提示具体原因。

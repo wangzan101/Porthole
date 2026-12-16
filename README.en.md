@@ -117,6 +117,13 @@ Some phones, such as Xiaomi and Redmi, also need **USB debugging (Security setti
 </details>
 
 <details>
+<summary><b>The on-screen keyboard pops up when I type</b></summary>
+
+Normally Porthole makes the phone believe a physical keyboard is attached, so the on-screen keyboard stays hidden. A few phones (some Samsung models among them) don't expose that interface, and Porthole falls back to ordinary key injection: typing still works, the phone just shows its on-screen keyboard as well. Nothing to configure.
+
+</details>
+
+<details>
 <summary><b>It never connects, or the screen stays black</b></summary>
 
 In the console, click the phone's **⋯** and switch the video codec to **H.264**; a few phones have trouble with the default codec. If Porthole receives no picture within 10 seconds, the window tells you why.

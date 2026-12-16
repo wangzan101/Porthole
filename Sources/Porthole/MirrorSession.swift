@@ -37,6 +37,8 @@ final class MirrorSession: @unchecked Sendable {
     private var awaitingFirstFrame = true
 
     @MainActor private var hidKeyboard = HidKeyboard()
+    /// SDK 键盘模式下还按着的 AKEYCODE，失焦时要补发抬起，否则手机以为键一直按着。
+    @MainActor private var pressedKeycodes: Set<UInt32> = []
     @MainActor private var currentModifiers: UInt8 = 0
     @MainActor private var clipboardSequence: UInt64 = 0
     @MainActor private var ended = false
@@ -305,9 +307,18 @@ final class MirrorSession: @unchecked Sendable {
                             option: flags.contains(.option), command: flags.contains(.command))
     }
 
-    /// UHID 模式下按键走物理键盘（SOURCE_KEYBOARD），不弹软键盘，英文/数字/中文都可输入。
+    /// 这条连接是否在用 UHID 物理键盘；手机没有可用的 `/dev/uhid` 时为 false，按键走 AKEYCODE 注入。
+    @MainActor
+    private var usesUhidKeyboard: Bool { connection?.keyboardMode != .sdk }
+
+    /// UHID 模式下按键走物理键盘（SOURCE_KEYBOARD），不弹软键盘，英文/数字/中文都可输入；
+    /// 手机不支持 UHID 时退回注入 AKEYCODE，一样能打字，代价是手机会弹出软键盘。
     @MainActor
     private func handleKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isDown: Bool) {
+        guard usesUhidKeyboard else {
+            handleKeyViaKeycode(keyCode: keyCode, modifiers: modifiers, isDown: isDown)
+            return
+        }
         currentModifiers = hidModifiers(from: modifiers)
         if let usage = HidKeymap.hidUsage(forMacKeyCode: keyCode) {
             if isDown && modifiers.contains(.command) {
@@ -325,8 +336,30 @@ final class MirrorSession: @unchecked Sendable {
         sendKeyboardReport()
     }
 
+    /// SDK 键盘回退：Mac keyCode → HID usage → AKEYCODE，带 metaState 注入。
+    /// 修饰键状态随每个事件一起发，不像 UHID 那样要拼完整报告；按下集合只用于失焦时补抬起。
+    @MainActor
+    private func handleKeyViaKeycode(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isDown: Bool) {
+        guard let usage = HidKeymap.hidUsage(forMacKeyCode: keyCode),
+              let keycode = KeycodeMap.androidKeycode(forHidUsage: usage) else { return }
+        let meta = KeycodeMap.metaState(control: modifiers.contains(.control), shift: modifiers.contains(.shift),
+                                        option: modifiers.contains(.option), command: modifiers.contains(.command))
+        if isDown && modifiers.contains(.command) {
+            // 同上：按住 ⌘ 时收不到 keyUp，按下就立刻补一次抬起。
+            send(ControlMessage.keycode(action: 0, keycode: keycode, metastate: meta))
+            send(ControlMessage.keycode(action: 1, keycode: keycode, metastate: meta))
+        } else if isDown {
+            pressedKeycodes.insert(keycode)
+            send(ControlMessage.keycode(action: 0, keycode: keycode, metastate: meta))
+        } else {
+            pressedKeycodes.remove(keycode)
+            send(ControlMessage.keycode(action: 1, keycode: keycode, metastate: meta))
+        }
+    }
+
     @MainActor
     private func handleFlagsChanged(_ modifiers: NSEvent.ModifierFlags) {
+        guard usesUhidKeyboard else { return } // SDK 模式的修饰键随按键事件一起发，单独变化不用管
         currentModifiers = hidModifiers(from: modifiers)
         sendKeyboardReport()
     }
@@ -334,6 +367,11 @@ final class MirrorSession: @unchecked Sendable {
     /// 失焦时松开所有键与修饰键：keyUp 会发到新的前台窗口，手机收不到，必须主动补一份空报告。
     @MainActor
     private func releaseAllKeys() {
+        guard usesUhidKeyboard else {
+            for keycode in pressedKeycodes { send(ControlMessage.keycode(action: 1, keycode: keycode)) }
+            pressedKeycodes.removeAll()
+            return
+        }
         guard hidKeyboard.hasPressedKeys || currentModifiers != 0 else { return }
         hidKeyboard.releaseAll()
         currentModifiers = 0

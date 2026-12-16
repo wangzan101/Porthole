@@ -164,6 +164,8 @@ final class ConnectionManager: @unchecked Sendable {
             switch outcome {
             case .streamed:
                 print("[reconnect] 连接断开，自动重连")
+                // 本来就要重连，换键盘模式这件事下一轮自然生效；清掉标记免得留给以后的失败。
+                _ = consumeUhidJustDisabled()
                 policy.recordSuccess()
                 hadStream = true
                 lastReason = requested ? "正在应用新设置" : "画面流中断"
@@ -171,6 +173,12 @@ final class ConnectionManager: @unchecked Sendable {
             case .failed(let reason):
                 print("[reconnect] 连接失败: \(reason)")
                 lastReason = reason
+                // 刚认出手机不支持 UHID：换成 SDK 键盘马上重连，不算一次失败。
+                // 下一轮不会再发 uhidCreate，所以不会在这里打转。
+                if consumeUhidJustDisabled() {
+                    sleepUnlessStopped(0.3)
+                    continue loop
+                }
                 if !policy.recordFailure() {
                     emit(.failed(reason: reason))
                     break loop
@@ -290,12 +298,12 @@ final class ConnectionManager: @unchecked Sendable {
         let videoFd = Darwin.accept(listenFd, nil, nil)
         guard videoFd >= 0 else {
             if isStopped() { return .failed("已停止") }
-            return .failed(serverLog.lastError ?? "手机端服务启动超时（10 秒无响应）")
+            return .failed(diagnose(serverLog)?.message ?? "手机端服务启动超时（10 秒无响应）")
         }
         let controlFd = Darwin.accept(listenFd, nil, nil)
         guard controlFd >= 0 else {
             Darwin.close(videoFd)
-            return .failed(serverLog.lastError ?? "控制通道连接失败")
+            return .failed(diagnose(serverLog)?.message ?? "控制通道连接失败")
         }
         print("[socket] accept video=\(videoFd) control=\(controlFd)")
         lock.lock()
@@ -309,11 +317,15 @@ final class ConnectionManager: @unchecked Sendable {
 
         // 5.6 注册 UHID 物理键盘：让 Android 认为存在物理键盘，从而软键盘不弹出，
         // 英文/数字/中文都可直接经键盘输入（中文依赖手机端 IME 的拼音组合）。
-        send(ControlMessage.uhidCreate(
-            id: HidKeymap.keyboardId,
-            vendorId: 0,
-            productId: 0,
-            reportDesc: HidKeymap.keyboardReportDescriptor))
+        // 手机打不开 /dev/uhid 时，server 的控制线程会抛 IOException 并以 fatalError 退出，
+        // 整个会话当场断掉；所以先探测，不支持就退回 SDK 键盘（能打字，但手机会弹软键盘）。
+        if resolveKeyboardMode() == .uhid {
+            send(ControlMessage.uhidCreate(
+                id: HidKeymap.keyboardId,
+                vendorId: 0,
+                productId: 0,
+                reportDesc: HidKeymap.keyboardReportDescriptor))
+        }
 
         // 5.7 请求设备当前剪贴板，初始化双向同步。
         send(ControlMessage.getClipboard(copyKey: 0))
@@ -325,12 +337,90 @@ final class ConnectionManager: @unchecked Sendable {
         lock.unlock()
         switch result {
         case .streamed:
+            // 出过画面也要看日志：UHID 注册失败和第一帧到达是并发的，先出帧后断流时
+            // 这里是唯一能认出「要换键盘模式」的地方，否则会一直在 UHID 模式下反复重连。
+            diagnose(serverLog, waitForOutput: false)
             return .streamed
         case .noData:
-            return .failed(serverLog.lastError ?? "手机端没有发来画面，连接刚建立就断开了")
+            return .failed(diagnose(serverLog)?.message ?? "手机端没有发来画面，连接刚建立就断开了")
         case .undecodable:
-            return .failed(serverLog.lastError ?? "收到画面但无法解码（编码格式不受支持？可在设置里换 H.264）")
+            return .failed(diagnose(serverLog)?.message ?? "收到画面但无法解码（编码格式不受支持？可在设置里换 H.264）")
         }
+    }
+
+    // MARK: - 键盘模式
+
+    enum KeyboardMode {
+        /// UHID 物理键盘：手机不弹软键盘，需要手机上有可读写的 `/dev/uhid`。
+        case uhid
+        /// 注入 AKEYCODE：所有机型都能用，但手机会弹软键盘。
+        case sdk
+    }
+
+    private var keyboardModeStorage: KeyboardMode = .uhid
+    /// 本次 run 循环里刚发现 UHID 不可用，下一轮换 SDK 键盘重连，这次失败不计入重试次数。
+    private var uhidJustDisabled = false
+
+    /// 当前连接用的键盘模式（MirrorSession 据此决定按键怎么发）。
+    var keyboardMode: KeyboardMode {
+        lock.lock(); defer { lock.unlock() }
+        return keyboardModeStorage
+    }
+
+    /// 决定这次连接用哪种键盘，并记下来供 MirrorSession 查询。
+    private func resolveKeyboardMode() -> KeyboardMode {
+        let mode: KeyboardMode = Self.uhidAvailable(serial: serial, key: settingsKey()) ? .uhid : .sdk
+        lock.lock(); keyboardModeStorage = mode; lock.unlock()
+        if mode == .sdk { print("[uhid] \(serial) 不支持 UHID，使用 SDK 键盘") }
+        return mode
+    }
+
+    private static let uhidCacheGuard = NSLock()
+    /// 每台手机（按 ro.serialno）探测一次就够了，USB / WiFi 两种接法共用结果。
+    nonisolated(unsafe) private static var uhidSupportCache: [String: Bool] = [:]
+
+    private static func uhidAvailable(serial: String, key: String) -> Bool {
+        // 排查用：在支持 UHID 的机器上强制走 SDK 键盘，验证回退路径。
+        if ProcessInfo.processInfo.environment["PORTHOLE_FORCE_SDK_KEYBOARD"] == "1" { return false }
+        uhidCacheGuard.lock()
+        let cached = uhidSupportCache[key]
+        uhidCacheGuard.unlock()
+        if let cached { return cached }
+
+        // DAC 不允许时这里就能挡掉；SELinux 拦截的情况 test 看不出来，靠连接失败后的日志兜底。
+        let (st, out) = runAdbRaw(["-s", serial, "shell",
+                                   "test -r /dev/uhid && test -w /dev/uhid && echo \(ServerErrorClassifier.uhidProbeToken)"])
+        let ok = st == 0 && ServerErrorClassifier.uhidProbeSucceeded(out)
+        setUhidSupport(ok, for: key)
+        return ok
+    }
+
+    private static func setUhidSupport(_ supported: Bool, for key: String) {
+        uhidCacheGuard.lock(); uhidSupportCache[key] = supported; uhidCacheGuard.unlock()
+    }
+
+    /// 诊断服务端日志；认出 UHID 打不开时记下这台手机不支持，下次连接自动换 SDK 键盘。
+    @discardableResult
+    private func diagnose(_ log: ServerLog, waitForOutput: Bool = true) -> ServerErrorClassifier.Diagnosis? {
+        // server 的输出经管道异步读入，连接刚断时日志可能还没到，稍等一下再判断。
+        if waitForOutput, !isStopped() {
+            let deadline = Date().addingTimeInterval(1)
+            while log.isEmpty, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        }
+        guard let d = ServerErrorClassifier.diagnose(log.snapshot()) else { return nil }
+        if d.kind == .uhidUnavailable {
+            print("[uhid] \(serial) 打不开 /dev/uhid，改用 SDK 键盘重连")
+            Self.setUhidSupport(false, for: settingsKey())
+            lock.lock(); uhidJustDisabled = true; lock.unlock()
+        }
+        return d
+    }
+
+    private func consumeUhidJustDisabled() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let v = uhidJustDisabled
+        uhidJustDisabled = false
+        return v
     }
 
     /// 本进程里正在用的 scid（各设备会话共享），用来区分残留通道。
@@ -538,13 +628,14 @@ final class ServerLog: @unchecked Sendable {
         if buffer.count > 16_384 { buffer = String(buffer.suffix(8_192)) }
     }
 
-    var lastError: String? {
+    var isEmpty: Bool {
         lock.lock(); defer { lock.unlock() }
-        let line = buffer.split(whereSeparator: \.isNewline).last {
-            $0.contains("ERROR") || $0.contains("Exception")
-        }
-        guard let line else { return nil }
-        let text = line.replacingOccurrences(of: "[server] ERROR: ", with: "")
-        return "手机端报错：" + text.trimmingCharacters(in: .whitespaces)
+        return buffer.isEmpty
+    }
+
+    /// 当前已读到的全部输出，交给 `ServerErrorClassifier` 判断。
+    func snapshot() -> String {
+        lock.lock(); defer { lock.unlock() }
+        return buffer
     }
 }

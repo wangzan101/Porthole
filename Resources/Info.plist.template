@@ -9,9 +9,9 @@
     <key>CFBundleIdentifier</key>
     <string>io.github.wangzan101.porthole</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.2</string>
+    <string>1.0.3</string>
     <key>CFBundleExecutable</key>
     <string>Porthole</string>
     <key>CFBundlePackageType</key>

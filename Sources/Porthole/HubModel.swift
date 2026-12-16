@@ -23,10 +23,19 @@ final class HubModel {
     /// 列表下方的一次性提示（成功 / 失败）。
     private(set) var notice: (text: String, isError: Bool)?
 
-    /// 无线连接输入框。
+    /// 无线连接输入框与热点快捷连接。
     var manualHost = ""
     private(set) var manualBusy = false
     private(set) var manualError: String?
+    private(set) var hotspotGateway: String?
+    private(set) var hotspotBusy = false
+    /// 无数据线配对（adb pair）。
+    var showPairingPanel = false
+    var pairHost = ""
+    var pairCode = ""
+    private(set) var pairBusy = false
+    private(set) var pairError: String?
+    private(set) var pairNotice: String?
 
     /// 默认编码设置（没单独设置过的手机都用它）。
     private(set) var defaultConfig = Settings.load()
@@ -46,6 +55,16 @@ final class HubModel {
     }
     /// 息屏镜像开关变了（新值）。
     @ObservationIgnored var onScreenOffChanged: ((Bool) -> Void)?
+    /// 声音转发到 Mac：镜像时手机静音，由 Mac 播放（需要重连生效）。
+    var audioForwarding = AppPreferences.audioForwarding {
+        didSet {
+            guard audioForwarding != oldValue else { return }
+            AppPreferences.audioForwarding = audioForwarding
+            onAudioForwardingChanged?(audioForwarding)
+        }
+    }
+    /// 声音转发开关变了（新值）。
+    @ObservationIgnored var onAudioForwardingChanged: ((Bool) -> Void)?
     /// 查到的新版本（nil = 没有）：控制台顶部的提示条、菜单栏和镜像窗口的小圆点都看它。
     var availableUpdate: (version: String, notes: String)?
     /// 点了「更新」：直接下载安装。
@@ -91,6 +110,7 @@ final class HubModel {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.update(list) } }
         }
         tracker.start()
+        refreshNetworkContext()
     }
 
     func stop() {
@@ -209,25 +229,82 @@ final class HubModel {
 
     func dismissNotice() { notice = nil }
 
+    /// 刷新 Mac 当前网络上下文（检测当前热点/路由器网关 IP）。
+    func refreshNetworkContext() {
+        Task {
+            let gw = await Task.detached { ConnectionManager.currentDefaultGateway() }.value
+            if hotspotGateway != gw { hotspotGateway = gw }
+        }
+    }
+
+    /// 一键连接当前热点/网关手机（默认 5555 端口），成功后直接开始镜像。
+    func connectHotspotGateway() async {
+        guard !hotspotBusy, !manualBusy else { return }
+        hotspotBusy = true
+        manualError = nil
+        let gw = await Task.detached { ConnectionManager.currentDefaultGateway() }.value
+        hotspotGateway = gw
+        guard let gw else {
+            hotspotBusy = false
+            manualError = "未检测到默认网关，请先让 Mac 连上手机热点或 WiFi"
+            return
+        }
+        let ok = await connectWifiAndStart(host: gw, isHotspotShortcut: true)
+        hotspotBusy = false
+        if ok { manualHost = "" }
+    }
+
     /// 手动 `adb connect`，成功后直接开始镜像。
     func connectManual() async {
         let host = manualHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !host.isEmpty, !manualBusy else { return }
+        guard !host.isEmpty, !manualBusy, !hotspotBusy else { return }
         manualBusy = true
         manualError = nil
-        let result = await Task.detached { ConnectionManager.connectWifi(host: host) }.value
+        let ok = await connectWifiAndStart(host: host, isHotspotShortcut: false)
         manualBusy = false
+        if ok { manualHost = "" }
+    }
+
+    /// 执行 Android 11+ 无线调试配对（`adb pair`）。
+    func pairWifi() async {
+        guard !pairBusy else { return }
+        pairBusy = true
+        pairError = nil
+        pairNotice = nil
+        let hostPort = pairHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        let code = pairCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        let result = await Task.detached { ConnectionManager.pairWifi(hostPort: hostPort, code: code) }.value
+        pairBusy = false
+        switch result {
+        case .success:
+            pairCode = ""
+            if let ip = hostPort.split(separator: ":").first, manualHost.trimmingCharacters(in: .whitespaces).isEmpty {
+                manualHost = "\(ip):"
+            }
+            pairNotice = "配对成功！请把手机「无线调试」主界面上的端口填到上方连接框后点「连接」。"
+        case .failure(let e):
+            pairError = e.message
+        }
+    }
+
+    private func connectWifiAndStart(host: String, isHotspotShortcut: Bool) async -> Bool {
+        let result = await Task.detached { ConnectionManager.connectWifi(host: host) }.value
         let serial: String
         switch result {
-        case .success(let s): serial = s
+        case .success(let s):
+            serial = s
         case .failure(let e):
-            manualError = e.message
-            return
+            if isHotspotShortcut && e.message.contains("拒绝连接") {
+                manualError = "热点网关 \(host):5555 尚未开启调试端口。请先插一次数据线点「切换为无线连接」（拔线后手机不重启前一直有效）；若手机支持在热点下开启「无线调试」，也可用下方配对码连接。"
+            } else {
+                manualError = e.message
+            }
+            return false
         }
-        manualHost = ""
         let list = await Task.detached { ConnectionManager.listDevices() }.value
         update(list)
         let device = devices.first { $0.serial == serial } ?? Device(serial: serial, state: "device")
         onConnect?(device)
+        return true
     }
 }

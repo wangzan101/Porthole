@@ -1,6 +1,7 @@
 import AppKit
 import CoreVideo
 import Darwin
+import os
 import PortholeCore
 
 /// 一台设备的镜像会话：连接（后台重连循环）+ 解码 + 输入转发 + 窗口。
@@ -26,6 +27,7 @@ final class MirrorSession: @unchecked Sendable {
     /// 当前连接（主线程读写；重试时换新实例）。
     @MainActor private var connection: ConnectionManager?
     private let decoder = VideoDecoder()
+    private let audioPlayer = AudioPlayer()
     /// renderer 本身线程安全（setFrame 加锁），初始化后不变，可在解码线程直接用。
     private let renderer: MetalRenderer
 
@@ -89,6 +91,7 @@ final class MirrorSession: @unchecked Sendable {
     /// 退出 App 时：停止并同步清理手机端 server。
     @MainActor
     func terminate() {
+        audioPlayer.stop()
         guard let conn = connection else { return }
         conn.stop()
         conn.cleanup()
@@ -119,8 +122,13 @@ final class MirrorSession: @unchecked Sendable {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.onDeviceClipboard?(text) } }
         }
         connection = conn
+        let player = audioPlayer
+        let serial = device.serial
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            conn.run { fd in self?.videoLoop(fd: fd) ?? .noData }
+            conn.run(
+                videoHandler: { fd in self?.videoLoop(fd: fd) ?? .noData },
+                audioHandler: { fd in Self.audioLoop(fd: fd, player: player, serial: serial) }
+            )
         }
     }
 
@@ -128,6 +136,7 @@ final class MirrorSession: @unchecked Sendable {
     private func handleWindowClosed() {
         guard !ended else { return }
         ended = true
+        audioPlayer.stop()
         connection?.stop() // 循环线程收尾时会 cleanup（reverse / pkill）
         apply(.stopped)
         onEnded?()
@@ -225,6 +234,83 @@ final class MirrorSession: @unchecked Sendable {
         return frameCount == 0 ? .noData : .undecodable
     }
 
+    private static let audioLog = Logger(subsystem: "io.github.wangzan101.porthole", category: "audio")
+
+    /// 读音频流直到断开或设备不支持；独立运行在音频线程，不干扰视频通道。
+    private static func audioLoop(fd: Int32, player: AudioPlayer, serial: String) {
+        var noTimeout = timeval(tv_sec: 0, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &noTimeout, socklen_t(MemoryLayout<timeval>.size))
+
+        guard let rawCodec = ConnectionManager.readU32(fd) else {
+            audioLog.error("读取 audio codecId 失败，errno=\(errno)")
+            return
+        }
+        let codec = AudioStreamParser.parseCodecId(rawCodec)
+        audioLog.notice("audio handshake codecId=0x\(String(rawCodec, radix: 16), privacy: .public)")
+        if codec.isUnavailableMarker {
+            audioLog.notice("手机端不支持或禁用音频转发（marker=\(rawCodec)），保持无声视频镜像")
+            return
+        }
+        guard codec.isPlayableRaw else {
+            audioLog.error("不支持的音频编码，跳过音频播放")
+            return
+        }
+
+        player.prepare()
+        defer { player.stop() }
+        DispatchQueue.global(qos: .utility).async {
+            // 等待手机音频路由切换到 remote_submix 后再校准该虚拟通道音量。
+            Thread.sleep(forTimeInterval: 0.6)
+            ConnectionManager.ensureRemoteSubmixAudible(serial: serial)
+        }
+
+        var header = [UInt8](repeating: 0, count: 12)
+        var packetCount = 0
+        var boostedOnData = false
+        while ConnectionManager.readAll(fd, &header, 12) {
+            guard let fh = AudioStreamParser.parsePacketHeader(header) else {
+                audioLog.error("解析音频帧头失败")
+                break
+            }
+            if fh.kind == .session { continue }
+            if fh.size == 0 { continue }
+            guard fh.size < 1_000_000 else {
+                audioLog.error("音频包大小异常: \(fh.size)")
+                break
+            }
+            var payload = [UInt8](repeating: 0, count: fh.size)
+            guard ConnectionManager.readAll(fd, &payload, fh.size) else {
+                audioLog.error("读取音频 payload 失败，size=\(fh.size) errno=\(errno)")
+                break
+            }
+            if fh.isConfig {
+                audioLog.notice("收到音频 config 包 size=\(fh.size)")
+                continue
+            }
+            packetCount += 1
+            if packetCount == 1 || packetCount == 50 {
+                let sampleCount = payload.count / 2
+                var maxAbs: Int32 = 0
+                payload.withUnsafeBytes { raw in
+                    let s = raw.bindMemory(to: Int16.self)
+                    for i in 0..<sampleCount {
+                        let v = abs(Int32(Int16(littleEndian: s[i])))
+                        if v > maxAbs { maxAbs = v }
+                    }
+                }
+                audioLog.notice("收到音频包 #\(packetCount) size=\(payload.count) maxAmp=\(maxAbs)")
+            }
+            if !boostedOnData {
+                boostedOnData = true
+                DispatchQueue.global(qos: .utility).async {
+                    ConnectionManager.ensureRemoteSubmixAudible(serial: serial)
+                }
+            }
+            player.enqueuePCM(payload)
+        }
+        audioLog.notice("音频流结束，共接收包数=\(packetCount), errno=\(errno)")
+    }
+
     // MARK: - 输入
 
     @MainActor
@@ -240,6 +326,7 @@ final class MirrorSession: @unchecked Sendable {
         wc.navBar.onRecents = { [weak self] in self?.sendAndroidKey(KeycodeMap.appSwitch) }
         wc.navBar.onSettings = { [weak self] in self?.onOpenSettings?() }
         wc.mirrorView.onTouch = { [weak self] action, point in self?.handleTouch(action: action, point: point) }
+        wc.mirrorView.onFingerTouch = { [weak self] action, point in self?.handleFingerTouch(action: action, point: point) }
         wc.mirrorView.onScroll = { [weak self] point, v, h in self?.handleScroll(point: point, vscroll: v, hscroll: h) }
         wc.mirrorView.onKey = { [weak self] keyCode, modifiers, isDown in
             self?.handleKey(keyCode: keyCode, modifiers: modifiers, isDown: isDown)
@@ -293,6 +380,13 @@ final class MirrorSession: @unchecked Sendable {
         let buttons: UInt32 = action == AMOTION_UP ? 0 : BTN_PRIMARY
         send(ControlMessage.touch(action: action, x: x, y: y, width: w, height: h,
             actionButton: actionButton, buttons: buttons))
+    }
+
+    @MainActor
+    private func handleFingerTouch(action: UInt8, point: CGPoint) {
+        guard let (x, y, w, h) = mapPoint(point) else { return }
+        send(ControlMessage.touch(action: action, x: x, y: y, width: w, height: h,
+            actionButton: 0, buttons: 0, pointerId: ControlMessage.pointerIdGenericFinger))
     }
 
     @MainActor
@@ -364,9 +458,10 @@ final class MirrorSession: @unchecked Sendable {
         sendKeyboardReport()
     }
 
-    /// 失焦时松开所有键与修饰键：keyUp 会发到新的前台窗口，手机收不到，必须主动补一份空报告。
+    /// 失焦时松开所有键、修饰键与触控手势：keyUp 会发到新的前台窗口，手机收不到，必须主动补发。
     @MainActor
     private func releaseAllKeys() {
+        windowController.mirrorView.cancelActiveGestures()
         guard usesUhidKeyboard else {
             for keycode in pressedKeycodes { send(ControlMessage.keycode(action: 1, keycode: keycode)) }
             pressedKeycodes.removeAll()

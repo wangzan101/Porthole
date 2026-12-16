@@ -2,17 +2,30 @@ import Foundation
 
 /// scrcpy 控制协议消息编码（大端）。
 public enum ControlMessage {
+    /// scrcpy pointer_id 约定：鼠标用 -1 (`UInt64.max`)，通用手指触摸（TOOL_TYPE_FINGER）用 -2 (`UInt64.max - 1`)。
+    public static let pointerIdMouse: UInt64 = UInt64.max
+    public static let pointerIdGenericFinger: UInt64 = UInt64.max - 1
+
     /// touch（type=2，32 字节）：`[type][action][pointer_id×8][x,y,w,h][pressure][action_button][buttons]`。
-    public static func touch(action: UInt8, x: UInt32, y: UInt32, width: UInt16, height: UInt16, actionButton: UInt32, buttons: UInt32) -> [UInt8] {
+    public static func touch(
+        action: UInt8,
+        x: UInt32,
+        y: UInt32,
+        width: UInt16,
+        height: UInt16,
+        actionButton: UInt32,
+        buttons: UInt32,
+        pointerId: UInt64 = pointerIdMouse
+    ) -> [UInt8] {
         var buf = [UInt8](repeating: 0, count: 32)
         buf[0] = 2
         buf[1] = action
-        Binary.writeU64be(&buf, 2, UInt64.max) // pointer_id：鼠标用 UInt64.max
+        Binary.writeU64be(&buf, 2, pointerId)
         Binary.writeU32be(&buf, 10, x)
         Binary.writeU32be(&buf, 14, y)
         Binary.writeU16be(&buf, 18, width)
         Binary.writeU16be(&buf, 20, height)
-        Binary.writeU16be(&buf, 22, 0xFFFF) // pressure
+        Binary.writeU16be(&buf, 22, action == 1 ? 0 : 0xFFFF) // UP 时压力为 0，其余 0xFFFF
         Binary.writeU32be(&buf, 24, actionButton)
         Binary.writeU32be(&buf, 28, buttons)
         return buf

@@ -19,6 +19,14 @@ enum AppPreferences {
         set { UserDefaults.standard.set(newValue, forKey: screenOffKey) }
     }
 
+    private static let audioForwardingKey = "audioForwarding"
+
+    /// 声音转发到 Mac：镜像时手机静音，声音在 Mac 端播放（需要 Android 11+）。默认开。
+    static var audioForwarding: Bool {
+        get { UserDefaults.standard.object(forKey: audioForwardingKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: audioForwardingKey) }
+    }
+
     private static let scrollSpeedKey = "scrollSpeed"
 
     /// 镜像窗口里的滚动速度：滑块位置 `[-2, 1]`，0 为默认（见 `ScrollSpeed`）。

@@ -102,6 +102,7 @@ final class MirrorWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        mirrorView.cancelActiveGestures()
         onClose?()
         onClose = nil
     }

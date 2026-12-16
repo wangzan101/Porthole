@@ -98,7 +98,7 @@ struct ConsoleView: View {
             deviceGroup
             noticeBanner
 
-            SectionHeader(title: "无线连接").padding(.top, 18)
+            SectionHeader(title: "无线连接", note: "用数据线不需要").padding(.top, 18)
             wirelessGroup
 
             SectionHeader(title: "通用").padding(.top, 18)
@@ -193,7 +193,7 @@ struct ConsoleView: View {
             SettingsGroup {
                 HStack(spacing: 8) {
                     Image(systemName: "wifi").foregroundStyle(.secondary)
-                    TextField("IP 地址和端口，如 192.168.1.8:5555", text: $model.manualHost)
+                    TextField("手机 IP 和端口，如 192.168.1.8:5555", text: $model.manualHost)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { Task { await model.connectManual() } }
                         .disabled(model.manualBusy)
@@ -210,7 +210,7 @@ struct ConsoleView: View {
                 if let err = model.manualError {
                     Text(err).foregroundStyle(.red)
                 } else {
-                    Text("手机在「开发者选项 › 无线调试」里能看到 IP 和端口。已经用 USB 连着的手机，点 ⋯ 选「切换为无线连接」更省事。")
+                    Text("用数据线连手机不用填这里，插上就自动识别。想拔线用 WiFi：已连着 USB 的手机点 ⋯ 选「切换为无线连接」最省事；手动填的话，IP 和端口在手机「开发者选项 › 无线调试」里看。")
                         .foregroundStyle(.secondary)
                 }
             }

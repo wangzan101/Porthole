@@ -92,4 +92,36 @@ import Testing
         let msg = ControlMessage.setClipboard(sequence: 0, text: "", paste: false)
         #expect(msg == [9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
     }
+
+    // MARK: - 触摸注入
+
+    @Test func touchGenericFingerAndMousePointerIds() {
+        let down = ControlMessage.touch(
+            action: 0,
+            x: 100,
+            y: 200,
+            width: 1080,
+            height: 2400,
+            actionButton: 0,
+            buttons: 0,
+            pointerId: ControlMessage.pointerIdGenericFinger
+        )
+        #expect(down.count == 32)
+        #expect(down[0] == 2)
+        #expect(down[1] == 0)
+        #expect(Binary.readU64be(down, 2) == UInt64.max - 1)
+        #expect(Binary.readU16be(down, 22) == 0xFFFF)
+
+        let up = ControlMessage.touch(
+            action: 1,
+            x: 100,
+            y: 200,
+            width: 1080,
+            height: 2400,
+            actionButton: 0,
+            buttons: 0
+        )
+        #expect(Binary.readU64be(up, 2) == UInt64.max)
+        #expect(Binary.readU16be(up, 22) == 0)
+    }
 }

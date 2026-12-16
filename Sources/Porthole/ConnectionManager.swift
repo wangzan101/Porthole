@@ -36,6 +36,7 @@ final class ConnectionManager: @unchecked Sendable {
     let serial: String
 
     private var controlFd: Int32 = -1
+    private var audioFd: Int32 = -1
     private var videoFd: Int32 = -1
     private var listenFd: Int32 = -1
     private var serverProcess: Process?
@@ -121,7 +122,7 @@ final class ConnectionManager: @unchecked Sendable {
 
     /// 重连循环（阻塞，在后台线程调用）：设备不在线时等待；连续失败 3 次放弃并上报 failed；
     /// 出过画面后断开会自动重连。stop() 可中断循环。videoHandler 返回本次视频流的结果。
-    func run(videoHandler: (Int32) -> VideoResult) {
+    func run(videoHandler: (Int32) -> VideoResult, audioHandler: (@Sendable (Int32) -> Void)? = nil) {
         // 同一台设备同一时刻只允许一个循环（含收尾 cleanup），避免旧会话的 pkill 杀掉新会话的 server。
         let serialLock = Self.runLock(for: serial)
         serialLock.lock()
@@ -156,7 +157,7 @@ final class ConnectionManager: @unchecked Sendable {
                 emit(.reconnecting(attempt: policy.consecutiveFailures + 1, reason: lastReason))
             }
             _ = consumeRestartRequest()
-            var outcome = connectAndRun(showSteps: !isRetry, videoHandler: videoHandler)
+            var outcome = connectAndRun(showSteps: !isRetry, videoHandler: videoHandler, audioHandler: audioHandler)
             cleanup()
             if isStopped() { break }
             let requested = consumeRestartRequest()
@@ -224,10 +225,15 @@ final class ConnectionManager: @unchecked Sendable {
 
     // MARK: - 单次连接
 
-    /// 完成一次完整连接：push → listen（系统分配端口，多设备互不冲突）→ reverse → spawn(stay_awake=true) → accept(video,control) → 回调 videoHandler。
-    func connectAndRun(showSteps: Bool, videoHandler: (Int32) -> VideoResult) -> Outcome {
+    /// 完成一次完整连接：push → listen（系统分配端口，多设备互不冲突）→ reverse → spawn(stay_awake=true) → accept(video[,audio],control) → 回调 videoHandler/audioHandler。
+    func connectAndRun(
+        showSteps: Bool,
+        videoHandler: (Int32) -> VideoResult,
+        audioHandler: (@Sendable (Int32) -> Void)? = nil
+    ) -> Outcome {
         let step: (ConnectionStep) -> Void = { [weak self] s in if showSteps { self?.emit(.connecting(s)) } }
         let scid = String(format: "%08x", UInt32.random(in: 0..<0x80000000))
+        let audioEnabled = AppPreferences.audioForwarding
 
         // 1. push server
         step(.pushingServer)
@@ -275,8 +281,9 @@ final class ConnectionManager: @unchecked Sendable {
         let spawn = Process()
         spawn.executableURL = URL(fileURLWithPath: Self.adbPath)
         let cfg = Settings.load(device: settingsKey())
+        let audioArgs = audioEnabled ? "audio=true audio_source=output audio_codec=raw" : "audio=false"
         spawn.arguments = ["-s", serial, "shell",
-            "CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server \(Self.scrcpyVersion) scid=\(scid) log_level=info audio=false stay_awake=true video_codec=\(cfg.codec) max_size=\(cfg.maxSize) video_bit_rate=\(cfg.bitRate) max_fps=\(cfg.maxFps)"]
+            "CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / com.genymobile.scrcpy.Server \(Self.scrcpyVersion) scid=\(scid) log_level=info \(audioArgs) stay_awake=true video_codec=\(cfg.codec) max_size=\(cfg.maxSize) video_bit_rate=\(cfg.bitRate) max_fps=\(cfg.maxFps)"]
         let outPipe = Pipe()
         spawn.standardOutput = outPipe
         spawn.standardError = outPipe
@@ -293,23 +300,52 @@ final class ConnectionManager: @unchecked Sendable {
         }
         lock.lock(); serverProcess = spawn; lock.unlock()
 
-        // 5. accept video + control
+        // 5. accept video + [audio] + control（严格按 scrcpy DesktopConnection 顺序）
         step(.waitingForVideo)
         let videoFd = Darwin.accept(listenFd, nil, nil)
         guard videoFd >= 0 else {
             if isStopped() { return .failed("已停止") }
             return .failed(diagnose(serverLog)?.message ?? "手机端服务启动超时（10 秒无响应）")
         }
+        var audioFd: Int32 = -1
+        if audioEnabled {
+            audioFd = Darwin.accept(listenFd, nil, nil)
+            guard audioFd >= 0 else {
+                Darwin.close(videoFd)
+                if isStopped() { return .failed("已停止") }
+                return .failed(diagnose(serverLog)?.message ?? "音频通道连接失败")
+            }
+        }
         let controlFd = Darwin.accept(listenFd, nil, nil)
         guard controlFd >= 0 else {
             Darwin.close(videoFd)
+            if audioFd >= 0 { Darwin.close(audioFd) }
             return .failed(diagnose(serverLog)?.message ?? "控制通道连接失败")
         }
-        print("[socket] accept video=\(videoFd) control=\(controlFd)")
+        print("[socket] accept video=\(videoFd) audio=\(audioFd) control=\(controlFd)")
         lock.lock()
         self.controlFd = controlFd
+        self.audioFd = audioFd
         self.videoFd = videoFd
         lock.unlock()
+
+        // 5.4 读音频 socket（独立线程，不阻塞视频流）。
+        // listenFd 设了 10s SO_RCVTIMEO，accept 出来的 audioFd/controlFd 在 macOS 上会继承超时，
+        // 必须清零，否则手机静止 10 秒不播声音就会导致音频线程超时退出。
+        var noTimeout = timeval(tv_sec: 0, tv_usec: 0)
+        Darwin.setsockopt(controlFd, SOL_SOCKET, SO_RCVTIMEO, &noTimeout, socklen_t(MemoryLayout<timeval>.size))
+        if audioFd >= 0 {
+            Darwin.setsockopt(audioFd, SOL_SOCKET, SO_RCVTIMEO, &noTimeout, socklen_t(MemoryLayout<timeval>.size))
+            let capturedAudioFd = audioFd
+            DispatchQueue.global(qos: .userInteractive).async {
+                if let audioHandler {
+                    audioHandler(capturedAudioFd)
+                } else {
+                    var dump = [UInt8](repeating: 0, count: 4096)
+                    while Darwin.recv(capturedAudioFd, &dump, dump.count, 0) > 0 {}
+                }
+            }
+        }
 
         // 5.5 读控制 socket（server → client 消息，如 UHID_OUTPUT/剪贴板）。
         // 不读会导致 server 发送缓冲累积、阻塞进而断开整个连接。
@@ -334,6 +370,7 @@ final class ConnectionManager: @unchecked Sendable {
         let result = videoHandler(videoFd)
         lock.lock()
         if self.videoFd == videoFd { self.videoFd = -1; Darwin.close(videoFd) }
+        if audioFd >= 0, self.audioFd == audioFd { self.audioFd = -1; Darwin.close(audioFd) }
         lock.unlock()
         switch result {
         case .streamed:
@@ -446,13 +483,16 @@ final class ConnectionManager: @unchecked Sendable {
         lock.lock()
         restartRequested = true
         let vfd = videoFd
+        let afd = audioFd
         let cfd = controlFd
         let lfd = listenFd
         videoFd = -1
+        audioFd = -1
         controlFd = -1
         listenFd = -1
         lock.unlock()
         if vfd >= 0 { Darwin.close(vfd) }
+        if afd >= 0 { Darwin.close(afd) }
         if cfd >= 0 { Darwin.close(cfd) }
         if lfd >= 0 { Darwin.close(lfd) }
     }
@@ -486,6 +526,8 @@ final class ConnectionManager: @unchecked Sendable {
 
     func cleanup() {
         lock.lock()
+        let afd = audioFd
+        audioFd = -1
         let fd = controlFd
         controlFd = -1
         let proc = serverProcess
@@ -493,6 +535,7 @@ final class ConnectionManager: @unchecked Sendable {
         let scid = currentScid
         currentScid = nil
         lock.unlock()
+        if afd >= 0 { Darwin.close(afd) }
         if fd >= 0 { Darwin.close(fd) }
         if let proc, proc.isRunning { proc.terminate() }
         guard let scid else { return }
@@ -523,35 +566,51 @@ final class ConnectionManager: @unchecked Sendable {
     // MARK: - adb
 
     @discardableResult
-    private func runAdb(_ args: [String]) -> (Int32, String) {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: Self.adbPath)
-        p.arguments = ["-s", serial] + args
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = pipe
-        // run 失败时管道写端无人关闭，readDataToEndOfFile 会永久阻塞，必须提前返回。
-        do { try p.run() } catch { return (-1, "无法启动 adb（\(Self.adbPath)）：\(error.localizedDescription)") }
-        p.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+    private func runAdb(_ args: [String], timeout: TimeInterval = 20) -> (Int32, String) {
+        Self.runAdbRaw(["-s", serial] + args, timeout: timeout)
     }
 
     // MARK: - WiFi 无线连接
 
-    /// 不带 `-s` 前缀的 adb 命令（`adb connect` / `adb devices` 等）。
+    /// 不带 `-s` 前缀的 adb 命令（`adb connect` / `adb devices` 等），带超时保护避免僵死进程卡住 UI。
     @discardableResult
-    static func runAdbRaw(_ args: [String]) -> (Int32, String) {
+    static func runAdbRaw(_ args: [String], timeout: TimeInterval = 12) -> (Int32, String) {
+        runProcess(adbPath, args: args, timeout: timeout, label: "adb")
+    }
+
+    private static func runProcess(_ executablePath: String, args: [String], timeout: TimeInterval, label: String) -> (Int32, String) {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: adbPath)
+        p.executableURL = URL(fileURLWithPath: executablePath)
         p.arguments = args
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe
-        do { try p.run() } catch { return (-1, "无法启动 adb（\(adbPath)）：\(error.localizedDescription)") }
-        p.waitUntilExit()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+        let done = DispatchSemaphore(value: 0)
+        p.terminationHandler = { _ in done.signal() }
+        // run 失败时管道写端无人关闭，readDataToEndOfFile 会永久阻塞，必须提前返回。
+        do { try p.run() } catch { return (-1, "无法启动 \(label)（\(executablePath)）：\(error.localizedDescription)") }
+
+        final class DataBox: @unchecked Sendable {
+            var data = Data()
+        }
+        let box = DataBox()
+        let readGroup = DispatchGroup()
+        readGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            box.data = pipe.fileHandleForReading.readDataToEndOfFile()
+            readGroup.leave()
+        }
+
+        if done.wait(timeout: .now() + timeout) == .timedOut {
+            p.terminate()
+            if done.wait(timeout: .now() + 1) == .timedOut {
+                kill(p.processIdentifier, SIGKILL)
+            }
+            _ = readGroup.wait(timeout: .now() + 1)
+            return (-1, "timed out: \(label) 响应超时，请重试或检查网络连接")
+        }
+        _ = readGroup.wait(timeout: .now() + 2)
+        return (p.terminationStatus, String(data: box.data, encoding: .utf8) ?? "")
     }
 
     /// 从 `adb devices -l` 解析出设备列表（含型号与未授权/离线设备）。
@@ -573,17 +632,26 @@ final class ConnectionManager: @unchecked Sendable {
         s.contains(":")
     }
 
-    /// 通过 USB 启用 adb over WiFi：取 WiFi IP → `adb tcpip 5555` → `adb connect ip:5555`。
+    /// 通过 USB 启用 adb over WiFi/热点：取最匹配的无线 IP → `adb tcpip 5555` → `adb connect ip:5555`。
     /// 成功返回 WiFi serial（`ip:5555`），之后可拔 USB；失败返回给用户看的原因，
     /// 并用 `adb usb` 把手机恢复成只走 USB（不让手机一直开着网络调试端口）。
     static func enableWifiOverUsb(usbSerial: String) -> Result<String, WifiError> {
-        // 先取 IP（tcpip 会重启 adbd 断开 USB，必须在 tcpip 之前取）。
-        let (_, ipOut) = runAdbRaw(["-s", usbSerial, "shell", "ip", "route"])
-        guard let ip = WifiIpParser.srcIp(fromIpRouteOutput: ipOut) else {
-            print("[wifi] 获取 WiFi IP 失败: \(ipOut)")
-            return .failure(WifiError("手机没有连上 WiFi"))
+        // 先取全量网卡与路由 IP（tcpip 会重启 adbd 断开 USB，必须在 tcpip 之前取）。
+        let marker = "__PORTHOLE_ROUTE__"
+        let (_, netOut) = runAdbRaw(["-s", usbSerial, "shell", "ip -4 addr show; echo \(marker); ip route"])
+        let sections = netOut.components(separatedBy: marker)
+        let ipAddrOut = sections.first ?? ""
+        let ipRouteOut = sections.count > 1 ? sections[1] : ""
+        let subnets = hostSubnets()
+        guard let ip = WifiIpParser.bestWirelessIp(
+            ipAddrOutput: ipAddrOut,
+            ipRouteOutput: ipRouteOut,
+            preferredHostSubnets: subnets
+        ) else {
+            print("[wifi] 获取无线/热点 IP 失败: \(netOut)")
+            return .failure(WifiError("手机没有连上 WiFi，也没有开启可用热点"))
         }
-        print("[wifi] 设备 WiFi IP: \(ip)")
+        print("[wifi] 选中设备无线 IP: \(ip)")
         let (ts, tout) = runAdbRaw(["-s", usbSerial, "tcpip", "5555"])
         guard ts == 0 else { return .failure(WifiError("开启无线调试失败：\(lastLine(tout))")) }
         // tcpip 会重启设备端 adbd，等它在网络上监听；多试几次。
@@ -596,6 +664,92 @@ final class ConnectionManager: @unchecked Sendable {
         _ = runAdbRaw(["-s", usbSerial, "wait-for-device"])
         _ = runAdbRaw(["-s", usbSerial, "usb"])
         return result
+    }
+
+    /// 枚举 Mac 本机活跃 IPv4 接口（排除 lo0），供与手机网卡做同子网匹配。
+    static func hostSubnets() -> [HostSubnet] {
+        var ifaddrPtr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddrPtr) == 0, let firstAddr = ifaddrPtr else { return [] }
+        defer { freeifaddrs(ifaddrPtr) }
+
+        var subnets: [HostSubnet] = []
+        var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let current = ptr {
+            let flags = Int32(current.pointee.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0
+            let isLoopback = (flags & IFF_LOOPBACK) != 0
+            if isUp, !isLoopback,
+               let addr = current.pointee.ifa_addr,
+               addr.pointee.sa_family == UInt8(AF_INET),
+               let mask = current.pointee.ifa_netmask {
+                let ipStr = ipv4String(from: addr)
+                let maskStr = ipv4String(from: mask)
+                if let ipStr, let maskStr, !WifiIpParser.isIgnoredIp(ipStr) {
+                    subnets.append(HostSubnet(ip: ipStr, netmask: maskStr))
+                }
+            }
+            ptr = current.pointee.ifa_next
+        }
+        return subnets
+    }
+
+    private static func ipv4String(from sa: UnsafePointer<sockaddr>) -> String? {
+        var addrIn = sockaddr_in()
+        memcpy(&addrIn, sa, MemoryLayout<sockaddr_in>.size)
+        var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+        guard inet_ntop(AF_INET, &addrIn.sin_addr, &buf, socklen_t(INET_ADDRSTRLEN)) != nil else { return nil }
+        let bytes = buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// 优先读取 Mac Wi-Fi 网卡对应的网关 IP（避免同时插着有线网口时误抓成网口网关）。
+    static func currentDefaultGateway() -> String? {
+        let (hwStatus, hwOut) = runProcess("/usr/sbin/networksetup", args: ["-listallhardwareports"], timeout: 4, label: "networksetup")
+        if hwStatus == 0, let wifiIface = WifiIpParser.parseWifiInterfaceName(fromHardwarePortsOutput: hwOut) {
+            let (ipStatus, routerOut) = runProcess("/usr/sbin/ipconfig", args: ["getoption", wifiIface, "router"], timeout: 4, label: "ipconfig")
+            let router = routerOut.trimmingCharacters(in: .whitespacesAndNewlines)
+            if ipStatus == 0, WifiIpParser.ipv4ToUInt32(router) != nil, !WifiIpParser.isIgnoredIp(router) {
+                return router
+            }
+            let (nsStatus, nsOut) = runProcess("/usr/sbin/netstat", args: ["-rn", "-f", "inet"], timeout: 4, label: "netstat")
+            if nsStatus == 0, let gw = WifiIpParser.parseWifiGateway(fromNetstatOutput: nsOut, wifiInterface: wifiIface) {
+                return gw
+            }
+        }
+        let (rtStatus, rtOut) = runProcess("/sbin/route", args: ["-n", "get", "default"], timeout: 4, label: "route")
+        guard rtStatus == 0 else { return nil }
+        return WifiIpParser.parseDefaultGateway(fromRouteGetOutput: rtOut)
+    }
+
+    /// 音频流切换到 remote_submix 后，将虚拟通道的媒体音量拉至满格（0 dB 无衰减）。
+    /// Android 分别保存 speaker 与 remote_submix 的音量，因此不会改变断开镜像后手机自己的外放音量。
+    static func ensureRemoteSubmixAudible(serial: String) {
+        let (ds, dout) = runAdbRaw(["-s", serial, "shell", "dumpsys audio | grep -A 10 'STREAM_MUSIC:'"], timeout: 5)
+        guard ds == 0, dout.contains("remote_submix") else { return }
+        let (gs, gout) = runAdbRaw(["-s", serial, "shell", "cmd media_session volume --stream 3 --get"], timeout: 5)
+        guard gs == 0, let vol = AudioStreamParser.parseVolumeRange(fromMediaSessionOutput: gout) else { return }
+        if vol.current < vol.max {
+            _ = runAdbRaw(["-s", serial, "shell", "cmd media_session volume --stream 3 --set \(vol.max)"], timeout: 5)
+            print("[audio] 已将 \(serial) 的 remote_submix 媒体音量从 \(vol.current) 调至 \(vol.max)（不影响手机外放音量）")
+        }
+    }
+
+    /// 执行 Android 11+ 无线调试配对（`adb pair <ip:port> <code>`）。
+    static func pairWifi(hostPort: String, code: String) -> Result<String, WifiError> {
+        let target = hostPort.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pairingCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard target.contains(":") else {
+            return .failure(WifiError("请填写配对地址与端口，例如 192.168.43.1:37123"))
+        }
+        guard !pairingCode.isEmpty else {
+            return .failure(WifiError("请输入 6 位无线配对码"))
+        }
+        let (ps, pout) = runAdbRaw(["pair", target, pairingCode])
+        print("[wifi] pair \(target): \(pout.trimmingCharacters(in: .whitespacesAndNewlines))")
+        if ps == 0, pout.lowercased().contains("successfully paired") {
+            return .success(target)
+        }
+        return .failure(WifiError(WifiPairFailure.message(forAdbOutput: pout, target: target)))
     }
 
     /// `adb connect` 一个 WiFi 设备，成功返回 serial，失败返回原因。

@@ -29,6 +29,10 @@ final class ConsoleWindowController: NSWindowController, NSWindowDelegate {
             _ = model.entries.count
             _ = model.hasLoaded
             _ = model.manualError
+            _ = model.hotspotGateway
+            _ = model.showPairingPanel
+            _ = model.pairError
+            _ = model.pairNotice
             _ = model.notice?.text
             _ = model.sessionStates.count
             _ = model.availableUpdate?.version
@@ -72,6 +76,7 @@ final class ConsoleWindowController: NSWindowController, NSWindowDelegate {
         window?.makeFirstResponder(nil)
         NSApp.activate(ignoringOtherApps: true)
         updateVisibility()
+        model.refreshNetworkContext()
     }
 
     /// 打开控制台并突出显示某台手机那一行（镜像窗口点 ⚙️）。
@@ -191,18 +196,77 @@ struct ConsoleView: View {
     private var wirelessGroup: some View {
         VStack(alignment: .leading, spacing: 6) {
             SettingsGroup {
+                if let gw = model.hotspotGateway {
+                    HStack(spacing: 8) {
+                        Image(systemName: "personalhotspot").foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("当前 Wi-Fi 网关：\(gw)")
+                                .font(.callout)
+                            Text("若 Mac 正连着手机热点，可直接一键连接")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        Button { model.refreshNetworkContext() } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("刷新当前 Wi-Fi 网关")
+                        if model.hotspotBusy {
+                            ProgressView().controlSize(.small)
+                        }
+                        Button("连接热点手机") { Task { await model.connectHotspotGateway() } }
+                            .disabled(model.hotspotBusy || model.manualBusy)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                }
                 HStack(spacing: 8) {
                     Image(systemName: "wifi").foregroundStyle(.secondary)
                     TextField("手机 IP 和端口，如 192.168.1.8:5555", text: $model.manualHost)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { Task { await model.connectManual() } }
-                        .disabled(model.manualBusy)
+                        .disabled(model.manualBusy || model.hotspotBusy)
                     if model.manualBusy {
                         ProgressView().controlSize(.small)
                     }
                     Button("连接") { Task { await model.connectManual() } }
-                        .disabled(model.manualBusy || model.manualHost.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(model.manualBusy || model.hotspotBusy || model.manualHost.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                DisclosureGroup("无数据线配对（Android 11+ 无线调试配对码）", isExpanded: $model.showPairingPanel) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            TextField("配对地址，如 192.168.43.1:37123", text: $model.pairHost)
+                                .textFieldStyle(.roundedBorder)
+                                .disabled(model.pairBusy)
+                            TextField("6位配对码", text: $model.pairCode)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 100)
+                                .onSubmit { Task { await model.pairWifi() } }
+                                .disabled(model.pairBusy)
+                            if model.pairBusy {
+                                ProgressView().controlSize(.small)
+                            }
+                            Button("配对") { Task { await model.pairWifi() } }
+                                .disabled(model.pairBusy
+                                          || model.pairHost.trimmingCharacters(in: .whitespaces).isEmpty
+                                          || model.pairCode.trimmingCharacters(in: .whitespaces).isEmpty)
+                        }
+                        if let err = model.pairError {
+                            Text(err).font(.caption).foregroundStyle(.red)
+                        } else if let ok = model.pairNotice {
+                            Text(ok).font(.caption).foregroundStyle(.green)
+                        } else {
+                            Text("在手机「开发者选项 › 无线调试 › 使用配对码配对设备」查看地址与 6 位数字。")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.top, 6)
+                }
+                .font(.caption)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
             }
@@ -210,7 +274,7 @@ struct ConsoleView: View {
                 if let err = model.manualError {
                     Text(err).foregroundStyle(.red)
                 } else {
-                    Text("用数据线连手机不用填这里，插上就自动识别。想拔线用 WiFi：已连着 USB 的手机点 ⋯ 选「切换为无线连接」最省事；手动填的话，IP 和端口在手机「开发者选项 › 无线调试」里看。")
+                    Text("用数据线连手机不用填这里，插上就自动识别。开热点或用 WiFi 时：若之前插线点过「切换为无线连接」，手机不重启前点上方「连接热点手机」即可直接连。")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -286,6 +350,12 @@ private struct GeneralGroup: View {
             }
             GroupRow(title: "息屏镜像", subtitle: "镜像时关掉手机屏幕，在 Mac 上照常操作") {
                 Toggle("息屏镜像", isOn: $model.screenOffWhileMirroring)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
+            GroupRow(title: "声音转发到 Mac", subtitle: "镜像时手机静音，由 Mac 播放（重连生效）") {
+                Toggle("声音转发到 Mac", isOn: $model.audioForwarding)
                     .toggleStyle(.switch)
                     .controlSize(.small)
                     .labelsHidden()

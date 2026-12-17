@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         hubModel.onSkipUpdate = { [weak self] in self?.updateChecker.skipAvailable() }
         updateChecker.start()
         startResumingMirrors()
+        startDebugAutoConnect()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -151,6 +152,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             connect(d)
         }
         if pendingResume.isEmpty { hubModel.onDevicesUpdated = nil }
+    }
+
+    /// 调试开关：`PORTHOLE_AUTOCONNECT_HARMONY=1` 时，发现在线的鸿蒙手机就自动开始镜像（只连一台，最多等 2 分钟）。
+    private func startDebugAutoConnect() {
+        guard ProcessInfo.processInfo.environment["PORTHOLE_AUTOCONNECT_HARMONY"] == "1" else { return }
+        print("[debug] 自动连接第一台在线的鸿蒙手机")
+        Task { @MainActor [weak self] in
+            for _ in 0..<120 {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self else { return }
+                if let d = self.hubModel.devices.first(where: { $0.isHarmony && $0.isOnline }) {
+                    print("[debug] 自动连接 \(d.serial)")
+                    self.connect(d)
+                    return
+                }
+            }
+        }
     }
 
     private func disconnectAll() {

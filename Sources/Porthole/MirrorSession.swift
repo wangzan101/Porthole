@@ -25,6 +25,10 @@ final class MirrorSession: @unchecked Sendable {
 
     /// 当前连接（主线程读写；重试时换新实例）。
     @MainActor private var connection: ConnectionManager?
+    /// 鸿蒙设备用这个连接（此时 `connection` 为 nil）。
+    @MainActor private var hosConnection: HosConnectionManager?
+    /// 当前这条鸿蒙视频流收到的包数（frameLock 保护）。
+    private var hosPackets = 0
     private let decoder = VideoDecoder()
     /// renderer 本身线程安全（setFrame 加锁），初始化后不变，可在解码线程直接用。
     private let renderer: MetalRenderer
@@ -78,6 +82,7 @@ final class MirrorSession: @unchecked Sendable {
     func reconnect() {
         if case .failed = state { retry(); return }
         connection?.disconnect()
+        hosConnection?.disconnect()
     }
 
     /// 断开并关闭窗口（会触发 onEnded）。
@@ -89,6 +94,7 @@ final class MirrorSession: @unchecked Sendable {
     /// 退出 App 时：停止并同步清理手机端 server。
     @MainActor
     func terminate() {
+        if let hos = hosConnection { hos.stop(); hos.cleanup() }
         guard let conn = connection else { return }
         conn.stop()
         conn.cleanup()
@@ -111,6 +117,7 @@ final class MirrorSession: @unchecked Sendable {
 
     @MainActor
     private func startConnection() {
+        if device.isHarmony { startHarmonyConnection(); return }
         let conn = ConnectionManager(serial: device.serial)
         conn.onState = { [weak self] s in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.connectionDidReport(s, from: conn) } }
@@ -124,11 +131,47 @@ final class MirrorSession: @unchecked Sendable {
         }
     }
 
+    /// 鸿蒙：hdc + uitest 投屏组件，视频是 gRPC 流里的 H.264 包（见 HosConnectionManager）。
+    @MainActor
+    private func startHarmonyConnection() {
+        let conn = HosConnectionManager(serial: device.serial)
+        conn.onState = { [weak self] s in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.connectionDidReport(s, from: conn) } }
+        }
+        hosConnection = conn
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            conn.run(onStreamStart: { [weak self] in self?.hosStreamStarted() },
+                     onPacket: { [weak self] p in self?.hosPacket(p) },
+                     streamResult: { [weak self] in self?.hosStreamResult() ?? .noData })
+        }
+    }
+
+    private func hosStreamStarted() {
+        decoder.reset()
+        decoder.codec = .h264 // 鸿蒙的投屏组件只出 H.264
+        frameLock.lock(); awaitingFirstFrame = true; hosPackets = 0; frameLock.unlock()
+    }
+
+    private func hosPacket(_ packet: HosCastPacket) {
+        frameLock.lock(); hosPackets += 1; frameLock.unlock()
+        decoder.feed(packet.data, isConfig: packet.isConfig)
+    }
+
+    private func hosStreamResult() -> ConnectionManager.VideoResult {
+        frameLock.lock()
+        let gotFrame = !awaitingFirstFrame
+        let packets = hosPackets
+        frameLock.unlock()
+        if gotFrame { return .streamed }
+        return packets == 0 ? .noData : .undecodable
+    }
+
     @MainActor
     private func handleWindowClosed() {
         guard !ended else { return }
         ended = true
         connection?.stop() // 循环线程收尾时会 cleanup（reverse / pkill）
+        hosConnection?.stop() // 同上（杀投屏进程、拆转发）
         apply(.stopped)
         onEnded?()
     }
@@ -136,8 +179,8 @@ final class MirrorSession: @unchecked Sendable {
     // MARK: - 状态
 
     @MainActor
-    private func connectionDidReport(_ s: ConnectionState, from conn: ConnectionManager) {
-        guard conn === connection, !ended else { return } // 旧连接的迟到消息
+    private func connectionDidReport(_ s: ConnectionState, from conn: AnyObject) {
+        guard conn === connection || conn === hosConnection, !ended else { return } // 旧连接的迟到消息
         if case .connecting = s, state == .streaming { return }
         apply(s)
     }
@@ -241,6 +284,7 @@ final class MirrorSession: @unchecked Sendable {
         wc.navBar.onSettings = { [weak self] in self?.onOpenSettings?() }
         wc.mirrorView.onTouch = { [weak self] action, point in self?.handleTouch(action: action, point: point) }
         wc.mirrorView.onScroll = { [weak self] point, v, h in self?.handleScroll(point: point, vscroll: v, hscroll: h) }
+        wc.mirrorView.swipeAsTouch = device.isHarmony // 鸿蒙：双指横滑转成触摸拖动，才能翻页
         wc.mirrorView.onKey = { [weak self] keyCode, modifiers, isDown in
             self?.handleKey(keyCode: keyCode, modifiers: modifiers, isDown: isDown)
         }
@@ -256,6 +300,7 @@ final class MirrorSession: @unchecked Sendable {
     /// Mac 剪贴板 → 手机。
     @MainActor
     func sendClipboard(_ text: String) {
+        guard !device.isHarmony else { return } // 鸿蒙没有剪贴板通道，⌘V 时直接把文字输入到手机
         clipboardSequence += 1
         send(ControlMessage.setClipboard(sequence: clipboardSequence, text: text, paste: false))
     }
@@ -263,13 +308,22 @@ final class MirrorSession: @unchecked Sendable {
     /// 开关手机屏幕（息屏镜像）。只在出画面后有效；停止镜像时手机端会自己把屏幕恢复点亮。
     @MainActor
     func setPhoneScreen(on: Bool) {
-        guard state == .streaming else { return }
+        guard state == .streaming, !device.isHarmony else { return }
         send(ControlMessage.setDisplayPower(on: on))
     }
 
     /// 发送一个 Android 系统键（返回/主页/多任务等），按下 + 抬起。
     @MainActor
     func sendAndroidKey(_ keycode: UInt32) {
+        if device.isHarmony {
+            switch keycode {
+            case KeycodeMap.home: hosConnection?.pressNav(HarmonyKeymap.home)
+            case KeycodeMap.back: hosConnection?.pressNav(HarmonyKeymap.back)
+            case KeycodeMap.appSwitch: hosConnection?.pressNav(HarmonyKeymap.recents)
+            default: break
+            }
+            return
+        }
         send(ControlMessage.keycode(action: 0, keycode: keycode))
         send(ControlMessage.keycode(action: 1, keycode: keycode))
     }
@@ -289,6 +343,10 @@ final class MirrorSession: @unchecked Sendable {
     @MainActor
     private func handleTouch(action: UInt8, point: CGPoint) {
         guard let (x, y, w, h) = mapPoint(point) else { return }
+        if device.isHarmony {
+            hosConnection?.touch(action: action, x: Int(x), y: Int(y), videoWidth: Int(w), videoHeight: Int(h))
+            return
+        }
         let actionButton: UInt32 = action == AMOTION_MOVE ? 0 : BTN_PRIMARY
         let buttons: UInt32 = action == AMOTION_UP ? 0 : BTN_PRIMARY
         send(ControlMessage.touch(action: action, x: x, y: y, width: w, height: h,
@@ -298,6 +356,10 @@ final class MirrorSession: @unchecked Sendable {
     @MainActor
     private func handleScroll(point: CGPoint, vscroll: Float, hscroll: Float) {
         guard let (x, y, w, h) = mapPoint(point) else { return }
+        if device.isHarmony {
+            hosConnection?.scroll(x: Int(x), y: Int(y), videoWidth: Int(w), videoHeight: Int(h), vscroll: vscroll)
+            return
+        }
         send(ControlMessage.scroll(x: x, y: y, width: w, height: h, vscroll: vscroll, hscroll: hscroll))
     }
 
@@ -309,12 +371,13 @@ final class MirrorSession: @unchecked Sendable {
 
     /// 这条连接是否在用 UHID 物理键盘；手机没有可用的 `/dev/uhid` 时为 false，按键走 AKEYCODE 注入。
     @MainActor
-    private var usesUhidKeyboard: Bool { connection?.keyboardMode != .sdk }
+    private var usesUhidKeyboard: Bool { !device.isHarmony && connection?.keyboardMode != .sdk }
 
     /// UHID 模式下按键走物理键盘（SOURCE_KEYBOARD），不弹软键盘，英文/数字/中文都可输入；
     /// 手机不支持 UHID 时退回注入 AKEYCODE，一样能打字，代价是手机会弹出软键盘。
     @MainActor
     private func handleKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isDown: Bool) {
+        if device.isHarmony { handleHarmonyKey(keyCode: keyCode, modifiers: modifiers, isDown: isDown); return }
         guard usesUhidKeyboard else {
             handleKeyViaKeycode(keyCode: keyCode, modifiers: modifiers, isDown: isDown)
             return
@@ -382,5 +445,18 @@ final class MirrorSession: @unchecked Sendable {
     private func sendKeyboardReport() {
         let report = hidKeyboard.report(modifiers: currentModifiers)
         send(ControlMessage.uhidInput(id: HidKeymap.keyboardId, data: report))
+    }
+
+    /// 鸿蒙键盘：每次按下发一条完整按键（`uinput -K`，修饰键一起按），自动重复由 macOS 再发 keyDown。
+    /// ⌘V 把 Mac 剪贴板里的文字直接输入到手机（鸿蒙没有剪贴板通道；中文可用）。
+    @MainActor
+    private func handleHarmonyKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags, isDown: Bool) {
+        guard isDown, let usage = HidKeymap.hidUsage(forMacKeyCode: keyCode) else { return }
+        if modifiers.contains(.command), usage == 0x19 { // V
+            if let text = NSPasteboard.general.string(forType: .string), !text.isEmpty { hosConnection?.typeText(text) }
+            return
+        }
+        hosConnection?.pressKey(hidUsage: usage, control: modifiers.contains(.control), shift: modifiers.contains(.shift),
+                                option: modifiers.contains(.option), command: modifiers.contains(.command))
     }
 }

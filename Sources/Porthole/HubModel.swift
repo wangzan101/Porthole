@@ -82,19 +82,33 @@ final class HubModel {
     @ObservationIgnored var onUsbAttached: (([Device]) -> Void)?
 
     @ObservationIgnored private let tracker = DeviceTracker()
+    @ObservationIgnored private let harmonyTracker = HarmonyTracker()
+    /// 两个跟踪器各自报的列表（都到齐了才合并展示，免得启动时闪一下「未检测到设备」）。
+    @ObservationIgnored private var androidList: [Device]?
+    @ObservationIgnored private var harmonyList: [Device]?
     /// WiFi serial → 手机 ro.serialno，用来认出「同一台手机」。
     @ObservationIgnored private var physicalSerials: [String: String] = [:]
     @ObservationIgnored private var lookingUp: Set<String> = []
 
     func start() {
         tracker.onChange = { [weak self] list in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.update(list) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.androidList = list; self?.mergeLists() } }
+        }
+        harmonyTracker.onChange = { [weak self] list in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.harmonyList = list; self?.mergeLists() } }
         }
         tracker.start()
+        harmonyTracker.start()
     }
 
     func stop() {
         tracker.stop()
+        harmonyTracker.stop()
+    }
+
+    private func mergeLists() {
+        guard let android = androidList, let harmony = harmonyList else { return }
+        update(android + harmony)
     }
 
     func isMirroring(_ serial: String) -> Bool { sessionStates[serial] != nil }
@@ -166,7 +180,7 @@ final class HubModel {
 
     /// 后台查 WiFi 设备的 ro.serialno（每个 serial 只查一次）。
     private func resolvePhysicalSerials() {
-        for d in devices where d.isWifi && d.isOnline && physicalSerials[d.serial] == nil && !lookingUp.contains(d.serial) {
+        for d in devices where d.isWifi && !d.isHarmony && d.isOnline && physicalSerials[d.serial] == nil && !lookingUp.contains(d.serial) {
             let serial = d.serial
             lookingUp.insert(serial)
             Task {
@@ -204,7 +218,11 @@ final class HubModel {
     /// 断开一个 WiFi 连接（adb disconnect）。
     func disconnectWifi(_ serial: String) {
         if isMirroring(serial) { onDisconnect?(serial) }
-        Task.detached { _ = ConnectionManager.runAdbRaw(["disconnect", serial]) }
+        let harmony = devices.first { $0.serial == serial }?.isHarmony == true
+        Task.detached {
+            if harmony { Hdc.run(["tconn", serial, "-remove"]) }
+            else { _ = ConnectionManager.runAdbRaw(["disconnect", serial]) }
+        }
     }
 
     func dismissNotice() { notice = nil }
@@ -226,7 +244,8 @@ final class HubModel {
         }
         manualHost = ""
         let list = await Task.detached { ConnectionManager.listDevices() }.value
-        update(list)
+        androidList = list
+        mergeLists()
         let device = devices.first { $0.serial == serial } ?? Device(serial: serial, state: "device")
         onConnect?(device)
     }

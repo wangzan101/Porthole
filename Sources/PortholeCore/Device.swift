@@ -1,7 +1,13 @@
 import Foundation
 
-/// adb 设备信息（`adb devices -l` 一行解析结果）。
+/// 设备信息：安卓来自 `adb devices -l`，鸿蒙来自 `hdc list targets -v`（状态统一换成 adb 的写法）。
 public struct Device: Equatable, Sendable, Identifiable {
+    /// 手机系统：安卓走 adb + scrcpy-server，鸿蒙（HarmonyOS NEXT）走 hdc + uitest。
+    public enum Platform: Equatable, Sendable {
+        case android
+        case harmony
+    }
+
     /// 连接方式。
     public enum Transport: Equatable, Sendable {
         case usb
@@ -19,16 +25,26 @@ public struct Device: Equatable, Sendable, Identifiable {
     public let product: String?
     /// 是否带 `usb:` 字段（真正的 USB 连接）。
     public let hasUsbField: Bool
+    public let platform: Platform
 
-    public init(serial: String, state: String, model: String? = nil, product: String? = nil, hasUsbField: Bool = false) {
+    public init(serial: String, state: String, model: String? = nil, product: String? = nil,
+                hasUsbField: Bool = false, platform: Platform = .android) {
         self.serial = serial
         self.state = state
         self.model = model
         self.product = product
         self.hasUsbField = hasUsbField
+        self.platform = platform
     }
 
     public var id: String { serial }
+
+    public var isHarmony: Bool { platform == .harmony }
+
+    /// 换上查到的型号（鸿蒙的 `hdc list targets` 不带型号，要另外查）。
+    public func withModel(_ model: String?) -> Device {
+        Device(serial: serial, state: state, model: model, product: product, hasUsbField: hasUsbField, platform: platform)
+    }
 
     /// 是否在线可连接（adb 状态为 `device`）。
     public var isOnline: Bool { state == "device" }
@@ -67,8 +83,8 @@ public struct Device: Equatable, Sendable, Identifiable {
     public var unavailableHint: String? {
         switch state {
         case "device": return nil
-        case "unauthorized": return "请在手机上点「允许 USB 调试」"
-        case "offline": return "设备离线，请重新插拔或重启 USB 调试"
+        case "unauthorized": return isHarmony ? "请在手机上点「允许调试」" : "请在手机上点「允许 USB 调试」"
+        case "offline": return isHarmony ? "设备离线，请重新插拔数据线" : "设备离线，请重新插拔或重启 USB 调试"
         case "authorizing": return "正在授权，请稍候…"
         case let s where s.hasPrefix("no permissions"): return "没有访问权限，请重新插拔"
         default: return "设备状态异常（\(state)）"

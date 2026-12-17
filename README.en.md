@@ -65,6 +65,8 @@ Use your phone without picking it up: reply to messages, use your apps, type and
 
 **Requirements**: macOS 15 Sequoia or later on an Apple silicon (M-series) Mac; a phone running Android 5.0 or later.
 
+**HarmonyOS (experimental)**: HarmonyOS NEXT phones can be mirrored too. You need [DevEco Studio](https://developer.huawei.com/consumer/en/deveco-studio/) installed on the Mac (it provides `hdc` and the casting component; Porthole does not bundle Huawei's binaries) and USB debugging enabled on the phone. Supported: touch, trackpad scrolling and two-finger horizontal swipe for paging, Back/Home/Recents keys, keyboard input and ⌘V paste of text. Not supported yet: clipboard sync, screen-off control, the HarmonyOS emulator.
+
 Download `Porthole.dmg` from [Releases](../../releases/latest), open it and drag Porthole into Applications. The app is signed and notarized by Apple, so it opens without a security warning.
 
 Or install it with [Homebrew](https://brew.sh):

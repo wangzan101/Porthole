@@ -46,14 +46,80 @@ final class MirrorView: MTKView {
         if event.buttonNumber == 2 { onNavKey?(KeycodeMap.home) }
     }
 
+    // MARK: - 滚动 / 双指横滑
+
+    /// 鸿蒙：触控板双指横滑转成手机上的触摸拖动（滚轮事件翻不了页）。竖滑和鼠标滚轮仍走滚轮。
+    var swipeAsTouch = false
+    private enum SwipeMode { case undecided, horizontal, vertical }
+    private var swipeMode: SwipeMode = .undecided
+    private var swipeStart = CGPoint.zero
+    /// 这次手势累计的双指位移（点，方向跟系统「自然滚动」设置一致：内容往哪动，手机上的手指就往哪动）。
+    private var swipeAcc = CGPoint.zero
+    /// 位移超过这个距离才判定是横滑还是竖滑。
+    private static let swipeDecideDistance: CGFloat = 8
+    /// 触控板位移 → 手机上手指位移的放大倍数。
+    private static let swipeGain: CGFloat = 1.5
+
     override func scrollWheel(with event: NSEvent) {
-        // 换算和增益见 ScrollSpeed；速度是控制台「通用」里的滑块，每次滚动现读，改了立刻生效。
-        let precise = event.hasPreciseScrollingDeltas
+        if swipeAsTouch, event.hasPreciseScrollingDeltas, handleSwipe(event) { return }
+        emitScroll(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY,
+                   precise: event.hasPreciseScrollingDeltas,
+                   point: convert(event.locationInWindow, from: nil))
+    }
+
+    /// 换算和增益见 ScrollSpeed；速度是控制台「通用」里的滑块，每次滚动现读，改了立刻生效。
+    private func emitScroll(dx: CGFloat, dy: CGFloat, precise: Bool, point: CGPoint) {
         let speed = AppPreferences.scrollSpeed
-        let v = ScrollSpeed.scrollValue(delta: Double(event.scrollingDeltaY), precise: precise, speed: speed)
-        let h = ScrollSpeed.scrollValue(delta: Double(event.scrollingDeltaX), precise: precise, speed: speed)
-        let point = convert(event.locationInWindow, from: nil)
+        let v = ScrollSpeed.scrollValue(delta: Double(dy), precise: precise, speed: speed)
+        let h = ScrollSpeed.scrollValue(delta: Double(dx), precise: precise, speed: speed)
         onScroll?(point, v, h)
+    }
+
+    /// 返回 true = 这个事件已处理，不再走滚轮。
+    private func handleSwipe(_ event: NSEvent) -> Bool {
+        // 惯性滚动：横滑由手机自己惯性（抬手时已带速度），丢掉；竖滑照旧走滚轮。
+        if event.momentumPhase != [] { return swipeMode == .horizontal }
+        let phase = event.phase
+        if phase.isEmpty { return false } // 没有手势阶段，不是触控板手势
+        if phase.contains(.mayBegin) { return true }
+
+        let point = convert(event.locationInWindow, from: nil)
+        if phase.contains(.began) {
+            swipeMode = .undecided
+            swipeAcc = .zero
+            swipeStart = point
+        }
+        swipeAcc.x += event.scrollingDeltaX
+        swipeAcc.y += event.scrollingDeltaY
+        let finished = phase.contains(.ended) || phase.contains(.cancelled)
+
+        var forwarded = false // 判定竖滑时已把累计量发出去，这个事件别重复发
+        if swipeMode == .undecided {
+            let ax = abs(swipeAcc.x), ay = abs(swipeAcc.y)
+            if ax > Self.swipeDecideDistance, ax > ay {
+                swipeMode = .horizontal
+                onTouch?(AMOTION_DOWN, swipeStart)
+            } else if ay > Self.swipeDecideDistance {
+                swipeMode = .vertical
+                emitScroll(dx: swipeAcc.x, dy: swipeAcc.y, precise: true, point: swipeStart)
+                forwarded = true
+            }
+        }
+
+        switch swipeMode {
+        case .undecided:
+            if finished { // 位移太小，一次性发出去；后面的惯性事件走滚轮
+                if swipeAcc != .zero { emitScroll(dx: swipeAcc.x, dy: swipeAcc.y, precise: true, point: swipeStart) }
+                swipeMode = .vertical
+            }
+        case .vertical:
+            if !forwarded { emitScroll(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, precise: true, point: point) }
+        case .horizontal:
+            let x = min(bounds.width, max(0, swipeStart.x + swipeAcc.x * Self.swipeGain))
+            let finger = CGPoint(x: x, y: swipeStart.y)
+            onTouch?(finished ? AMOTION_UP : AMOTION_MOVE, finger)
+        }
+        return true
     }
 
     // MARK: - 键盘

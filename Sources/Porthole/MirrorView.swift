@@ -24,6 +24,9 @@ final class MirrorView: MTKView {
 
     override var acceptsFirstResponder: Bool { true }
 
+    /// 镜像窗口不在前台时，第一下点击也直接送到手机（默认只会激活窗口，这一下就丢了）。
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     // MARK: - 鼠标
 
     override func mouseDown(with event: NSEvent) {

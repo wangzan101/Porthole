@@ -65,6 +65,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         hubModel.onSkipUpdate = { [weak self] in self?.updateChecker.skipAvailable() }
         updateChecker.start()
         startResumingMirrors()
+        startDebugAutoConnect()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -87,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: - 会话
 
     private func connect(_ device: Device) {
+        let device = harmonyPhone(for: device)
         if let s = sessions[device.serial] { s.showWindow(); return }
         let session = MirrorSession(device: device, cascadeIndex: sessions.count)
         let serial = device.serial
@@ -111,6 +113,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         focusedSerial = serial
         hubModel.sessionStates[serial] = session.state
         session.start()
+    }
+
+    /// 鸿蒙同一台手机只开一个会话，按 USB 序列号记（会话自己选走 USB 还是无线）。
+    /// 点无线那一行也接到 USB 序列号上：已在镜像就回到原窗口，不另开，也不会两个会话互相杀投屏进程。
+    private func harmonyPhone(for device: Device) -> Device {
+        guard device.isHarmony, device.isWifi, let usb = HosWifiTwins.usbSerial(for: device.serial) else { return device }
+        return Device(serial: usb, state: device.state, model: device.model, product: device.product,
+                      hasUsbField: true, platform: .harmony)
     }
 
     /// 插上 USB 自动镜像（设置里可关）。同一台手机已经通过 WiFi 在镜像时不重复开。
@@ -151,6 +161,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             connect(d)
         }
         if pendingResume.isEmpty { hubModel.onDevicesUpdated = nil }
+    }
+
+    /// 调试开关：`PORTHOLE_AUTOCONNECT_HARMONY=1` 时，发现在线的鸿蒙手机就自动开始镜像（只连一台，最多等 2 分钟）。
+    private func startDebugAutoConnect() {
+        guard ProcessInfo.processInfo.environment["PORTHOLE_AUTOCONNECT_HARMONY"] == "1" else { return }
+        print("[debug] 自动连接第一台在线的鸿蒙手机")
+        Task { @MainActor [weak self] in
+            for _ in 0..<120 {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self else { return }
+                if let d = self.hubModel.devices.first(where: { $0.isHarmony && $0.isOnline }) {
+                    print("[debug] 自动连接 \(d.serial)")
+                    self.connect(d)
+                    return
+                }
+            }
+        }
     }
 
     private func disconnectAll() {

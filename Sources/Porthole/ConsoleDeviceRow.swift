@@ -43,7 +43,7 @@ struct DeviceRow: View {
                     .lineLimit(1)
                 if let state { StatusPill(state: state) }
             }
-            if let hint = device.unavailableHint {
+            if let hint = device.unavailableHint, entry.twin?.isOnline != true { // 鸿蒙拔线后走无线，不提示插线
                 Label(hint, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -83,7 +83,7 @@ struct DeviceRow: View {
         case .wifi: transport = "无线"
         case .emulator: transport = "模拟器"
         }
-        return "\(transport) · \(device.serial)"
+        return "\(device.isHarmony ? "鸿蒙 · " : "")\(transport) · \(device.serial)"
     }
 
     /// 镜像中显示这台手机当前用的画质，比如「平衡 · 1440p · 45 帧」。
@@ -91,7 +91,7 @@ struct DeviceRow: View {
         let config = model.config(forKey: settingsKey)
         let preset = VideoPreset.matching(config)
         var text = "\(preset.title) · \(preset.specs)"
-        if config.codec == "h264" { text += " · H.264" }
+        if config.codec == "h264" || device.isHarmony { text += " · H.264" } // 鸿蒙的投屏组件只出 H.264
         return Text(text)
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -110,7 +110,7 @@ struct DeviceRow: View {
         HStack(spacing: 6) {
             if state != nil {
                 Button("停止") { model.onDisconnect?(device.serial) }
-            } else if device.isOnline {
+            } else if device.isOnline || entry.twin?.isOnline == true {
                 Button("开始镜像") { model.onConnect?(device) }
                     .buttonStyle(.borderedProminent)
             }
@@ -161,11 +161,13 @@ struct DeviceRow: View {
             }
         }
         .pickerStyle(.inline)
-        Picker("视频编码", selection: codecBinding) {
-            Text("H.265").tag("h265")
-            Text("H.264").tag("h264")
+        if !device.isHarmony {
+            Picker("视频编码", selection: codecBinding) {
+                Text("H.265").tag("h265")
+                Text("H.264").tag("h264")
+            }
+            .pickerStyle(.menu)
         }
-        .pickerStyle(.menu)
         Divider()
         if device.isOnline && device.isUsb && entry.twin == nil {
             Button("切换为无线连接") { Task { await model.switchToWifi(device) } }

@@ -9,6 +9,7 @@ final class DeviceTracker: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
     private var running = false
+    private var reportedLaunchFailure = false
 
     func start() {
         lock.lock()
@@ -47,10 +48,14 @@ final class DeviceTracker: @unchecked Sendable {
         p.standardOutput = out
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch {
-            print("[tracker] 无法启动 adb: \(error.localizedDescription)")
+            if !reportedLaunchFailure {
+                reportedLaunchFailure = true
+                print("[tracker] 无法启动 adb: \(error.localizedDescription)")
+            }
             onChange?([])
             return
         }
+        reportedLaunchFailure = false
         lock.lock(); process = p; lock.unlock()
 
         var buffer = TrackDevicesBuffer()

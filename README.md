@@ -65,6 +65,8 @@
 
 **系统要求**：macOS 15 Sequoia 或更新、Apple 芯片（M 系列）的 Mac；Android 5.0 或更新的手机。
 
+**鸿蒙（实验性）**：HarmonyOS NEXT 手机也能镜像，需要 Mac 上装好 [DevEco Studio](https://developer.huawei.com/consumer/cn/deveco-studio/)（提供 `hdc` 和投屏组件；Porthole 不内置华为的二进制），手机打开「USB 调试」。支持触摸、触控板滚动和双指横滑翻页、返回/主页/多任务键、键盘输入和 ⌘V 粘贴文字；暂不支持剪贴板同步、熄屏控制和鸿蒙模拟器。
+
 从 [Releases](../../releases/latest) 下载 `Porthole.dmg`，打开后把 Porthole 拖到「应用程序」就装好了。安装包已签名并通过 Apple 公证，第一次打开不会有安全警告。
 
 也可以用 [Homebrew](https://brew.sh) 安装：

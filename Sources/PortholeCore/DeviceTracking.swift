@@ -45,17 +45,20 @@ public enum DeviceGrouping {
     /// 结果在线的排前面，其余保持 adb 顺序。
     public static func entries(_ devices: [Device], physicalSerials: [String: String],
                                pinned: Set<String> = []) -> [DeviceEntry] {
-        let onlineUsb = Dictionary(devices.filter { $0.isUsb && $0.isOnline }.map { ($0.serial, $0) },
+        // 鸿蒙：USB 离线时也挂上在线的无线连接（会话会自己改走无线）；安卓仍只合并在线的 USB。
+        let usbBase = Dictionary(devices.filter { $0.isUsb && ($0.isOnline || $0.isHarmony) }.map { ($0.serial, $0) },
                                    uniquingKeysWith: { a, _ in a })
         var twins: [String: Device] = [:]   // usb serial → wifi device
         var hidden: Set<String> = []
         for d in devices where d.isWifi && d.isOnline && !pinned.contains(d.serial) {
-            guard let phys = physicalSerials[d.serial], onlineUsb[phys] != nil, twins[phys] == nil else { continue }
+            guard let phys = physicalSerials[d.serial], let base = usbBase[phys], base.isOnline || d.isHarmony,
+                  twins[phys] == nil else { continue }
             twins[phys] = d
             hidden.insert(d.serial)
         }
         let visible = devices.filter { !hidden.contains($0.serial) }
-        let sorted = visible.filter(\.isOnline) + visible.filter { !$0.isOnline }
+        let reachable: (Device) -> Bool = { $0.isOnline || twins[$0.serial] != nil }
+        let sorted = visible.filter(reachable) + visible.filter { !reachable($0) }
         return sorted.map { DeviceEntry(device: $0, twin: twins[$0.serial]) }
     }
 

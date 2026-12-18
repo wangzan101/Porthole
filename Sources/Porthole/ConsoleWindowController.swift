@@ -137,7 +137,7 @@ struct ConsoleView: View {
                         .font(.system(size: 26))
                         .foregroundStyle(.secondary)
                     Text("未检测到设备").font(.body.weight(.medium))
-                    Text("用 USB 线连接安卓手机，并在「开发者选项」里打开「USB 调试」")
+                    Text("用 USB 线连接手机，并在「开发者选项」里打开「USB 调试」（鸿蒙手机还需要装好 DevEco Studio）")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

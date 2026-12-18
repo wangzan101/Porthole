@@ -114,7 +114,9 @@ public enum HosShell {
 
 // MARK: - 编码参数
 
-/// 画质设置 → libscreen_casting 启动参数。它只认整数倍缩小（1-5）和 15/30/60/120 帧，只出 H.264。
+/// 画质设置 → 投屏组件启动参数。它只认整数倍缩小（1-5）和 15/30/60/120 帧。
+/// 只出 H.264：hosScrcpy 1.0.20 里带的所有 libscrcpy_server 版本都只有 OH_AVCODEC_MIMETYPE_VIDEO_AVC，
+/// 没有选编码格式的参数（`-m 0` 和编码无关），所以控制台里的 H.265 选项对鸿蒙不起作用。
 public struct HosCastParams: Equatable, Sendable {
     public static let frameRates = [15, 30, 60, 120]
 
@@ -124,7 +126,11 @@ public struct HosCastParams: Equatable, Sendable {
 
     public static func make(config: VideoConfig, screenLongSide: Int) -> HosCastParams {
         let maxSize = max(1, Int(config.maxSize) ?? 1440)
-        let scale = screenLongSide > 0 ? min(5, max(1, (screenLongSide + maxSize - 1) / maxSize)) : 2
+        // 取最接近 maxSize 的整数倍。原来向上取整，长边只要比 maxSize 大一点就砍掉一半
+        // （2848 长边的屏幕在「清晰」1920 档下只有 1424）。
+        let scale = screenLongSide > 0
+            ? min(5, max(1, Int((Double(screenLongSide) / Double(maxSize)).rounded())))
+            : 2
         let fps = Int(config.maxFps) ?? 60
         let frameRate = frameRates.first { $0 >= fps } ?? 120
         let bitRate = Int(config.bitRate) ?? 8_000_000

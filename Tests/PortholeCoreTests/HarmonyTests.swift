@@ -198,12 +198,27 @@ private let realConfigMessage: [UInt8] = [
         let fluent = HosCastParams.make(config: VideoPreset.fluent.config, screenLongSide: long)
         #expect(fluent == HosCastParams(scale: 4, frameRate: 30, bitRate: 4_000_000))
         let sharp = HosCastParams.make(config: VideoPreset.sharp.config, screenLongSide: long)
-        #expect(sharp.scale == 2 && sharp.frameRate == 60)
+        // 2848 / 1920 ≈ 1.48 → 取最接近的 1，出原生分辨率（长边会略超 maxSize，这是有意的）
+        #expect(sharp == HosCastParams(scale: 1, frameRate: 60, bitRate: 12_000_000))
         #expect(balanced.arguments == "-m 0 -scale 2 -frameRate 60 -bitRate 8000000 -iFrameInterval 2000")
+        #expect(sharp.arguments == "-m 0 -scale 1 -frameRate 60 -bitRate 12000000 -iFrameInterval 2000")
     }
 
     @Test func smallScreenNoDownscale() {
         #expect(HosCastParams.make(config: VideoPreset.balanced.config, screenLongSide: 1000).scale == 1)
+    }
+
+    /// 取最接近 maxSize 的整数倍（.5 往大取），所以编码长边可能略超 maxSize。
+    @Test func scaleRoundsToNearest() {
+        let balanced = VideoPreset.balanced.config // maxSize 1440
+        #expect(HosCastParams.make(config: balanced, screenLongSide: 2160).scale == 2) // 1.5 → 2
+        #expect(HosCastParams.make(config: balanced, screenLongSide: 3600).scale == 3) // 2.5 → 3
+        #expect(HosCastParams.make(config: balanced, screenLongSide: 2150).scale == 1) // 1.49 → 1
+        #expect(HosCastParams.make(config: balanced, screenLongSide: 2170).scale == 2) // 1.51 → 2
+    }
+
+    @Test func scaleCappedAtFive() {
+        #expect(HosCastParams.make(config: VideoPreset.fluent.config, screenLongSide: 10_000).scale == 5)
     }
 }
 

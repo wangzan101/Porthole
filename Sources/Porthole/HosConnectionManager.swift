@@ -228,6 +228,7 @@ final class HosConnectionManager: @unchecked Sendable {
     }
 
     /// 上次 App 被强杀留下的投屏 daemon 和转发。agent daemon 不动（别的工具可能在用，也会自己退出）。
+    /// 控制转发（→ tcp:8012）只拆 HosForwardStore 里记过的端口：DevEco 等工具也会建到 8012 的转发。
     private func removeStale() {
         let (_, ps) = Hdc.shell(serial, "ps -ef | grep porthole_casting | grep -v grep", timeout: 8)
         let pids = Self.pids(in: ps)
@@ -235,12 +236,14 @@ final class HosConnectionManager: @unchecked Sendable {
             print("[hos] 清理残留投屏进程 \(pids)")
             _ = Hdc.shell(serial, "kill -9 \(pids.joined(separator: " "))", timeout: 8)
         }
-        let (_, forwards) = Hdc.run(["-t", serial, "fport", "ls"], timeout: 8)
-        for line in forwards.split(whereSeparator: \.isNewline) {
-            let t = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
-            guard t.count >= 3, t[0] == serial, t[2].hasPrefix("localabstract:porthole_") else { continue }
-            _ = Hdc.run(["-t", serial, "fport", "rm", t[1], t[2]], timeout: 8) // 参数要分开传，不能拼成一个带引号的字符串
+        lock.lock(); let current = live.agentPort; lock.unlock()
+        let recorded = HosForwardStore.ports(serial: serial).subtracting([current]) // 正在用的别拆
+        let (_, out) = Hdc.run(["-t", serial, "fport", "ls"], timeout: 8)
+        for f in HdcForward.stale(HdcForward.parse(out, serial: serial), recordedAgentPorts: recorded) {
+            print("[hos] 拆掉残留转发 \(f.local) → \(f.remote)")
+            _ = Hdc.run(["-t", serial, "fport", "rm", f.local, f.remote], timeout: 8) // 参数要分开传，不能拼成一个带引号的字符串
         }
+        HosForwardStore.set(serial: serial, ports: current > 0 ? [current] : [])
     }
 
     /// `ps -ef` 输出里每行的第二列是 pid。
@@ -342,6 +345,7 @@ final class HosConnectionManager: @unchecked Sendable {
             let (_, out) = Hdc.run(["-t", serial, "fport", "tcp:\(port)", "tcp:8012"], timeout: 10)
             guard out.contains("OK") else { throw HosError("建立控制通道转发失败：\(Self.lastLine(out))") }
             lock.lock(); live.agentPort = port; lock.unlock()
+            HosForwardStore.add(serial: serial, port: port)
         }
         try connectAgent(port: port)
         agentLock.lock(); driverReady = false; agentLock.unlock()
@@ -530,7 +534,10 @@ final class HosConnectionManager: @unchecked Sendable {
         agentLock.lock(); closeAgentLocked(); agentLock.unlock()
         if !l.castPids.isEmpty { _ = Hdc.shell(serial, "kill -9 \(l.castPids.joined(separator: " "))", timeout: 8) }
         if l.castPort > 0 { _ = Hdc.run(["-t", serial, "fport", "rm", "tcp:\(l.castPort)", "localabstract:\(l.castSocket)"], timeout: 8) }
-        if l.agentPort > 0 { _ = Hdc.run(["-t", serial, "fport", "rm", "tcp:\(l.agentPort)", "tcp:8012"], timeout: 8) }
+        if l.agentPort > 0 {
+            _ = Hdc.run(["-t", serial, "fport", "rm", "tcp:\(l.agentPort)", "tcp:8012"], timeout: 8)
+            HosForwardStore.remove(serial: serial, port: l.agentPort)
+        }
     }
 }
 

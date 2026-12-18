@@ -119,10 +119,11 @@ extension HosConnectionManager {
         }
     }
 
-    /// 把一段文字输入到手机当前焦点（粘贴）。
+    /// 把一段文字输入到手机当前焦点（⌘V 粘贴、Mac 输入法上屏的中文）。
+    /// 和按键走同一个串行队列，保证「先上屏的中文、后敲的英文」顺序不乱。
     func typeText(_ text: String) {
         guard let command = HosShell.textInputCommand(text) else { return }
-        enqueueShell(command)
+        agentQueue.async { [serial] in _ = Hdc.shell(serial, command, timeout: 20) }
     }
 
     private func enqueueShell(_ command: String) {

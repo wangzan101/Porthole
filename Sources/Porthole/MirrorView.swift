@@ -9,7 +9,9 @@ let AMOTION_MOVE: UInt8 = 2
 let BTN_PRIMARY: UInt32 = 1
 
 /// 镜像视图：把鼠标点击/拖动/滚动/键盘输入转成回调，供 AppDelegate 生成控制消息。
-/// UHID 键盘模式下不做本地文本组合（中文靠手机 IME），键盘直接上报 Mac keyCode + modifier 状态。
+/// 安卓（UHID 键盘）不做本地文本组合（中文靠手机 IME），键盘直接上报 Mac keyCode + modifier 状态。
+/// 鸿蒙（`textInputEnabled`）：按键先交给 Mac 输入法，拼音在 Mac 上选字，上屏的文字整段经 `onText` 发到手机；
+/// 直接上屏的 ASCII 字符和退格/回车/方向键仍走 `onKey` 快速按键通道。
 final class MirrorView: MTKView {
     var onTouch: (@MainActor (UInt8, CGPoint) -> Void)?
     var onScroll: (@MainActor (CGPoint, Float, Float) -> Void)?
@@ -125,6 +127,13 @@ final class MirrorView: MTKView {
     // MARK: - 键盘
 
     override func keyDown(with event: NSEvent) {
+        let mods = event.modifierFlags
+        if textInputEnabled, !mods.contains(.command), !mods.contains(.control), let context = inputContext {
+            keyEventInFlight = event
+            hadMarkedTextAtKeyDown = marked.length > 0
+            defer { keyEventInFlight = nil }
+            if context.handleEvent(event) { return } // 输入法吃掉了（组字中），或已通过 insertText / doCommand 转发
+        }
         onKey?(event.keyCode, event.modifierFlags, true)
     }
 
@@ -135,4 +144,98 @@ final class MirrorView: MTKView {
     override func flagsChanged(with event: NSEvent) {
         onFlagsChanged?(event.modifierFlags)
     }
+
+    // MARK: - 本地输入法（鸿蒙）
+
+    /// 鸿蒙：用 Mac 输入法打中文。手机端注入的按键不会经过手机输入法组字，所以只能在 Mac 上选好字再发过去。
+    var textInputEnabled = false
+    /// 输入法上屏的文字（中文、全角标点、多字符）。
+    var onText: (@MainActor (String) -> Void)?
+    private var marked = NSMutableAttributedString()
+    private var keyEventInFlight: NSEvent?
+    private var hadMarkedTextAtKeyDown = false
+
+    /// 组字时浮在画面上显示拼音（视图本身不画文字）。
+    private lazy var compositionLabel: NSTextField = {
+        let l = NSTextField(labelWithString: "")
+        l.font = .systemFont(ofSize: 15)
+        l.textColor = .white
+        l.drawsBackground = true
+        l.backgroundColor = NSColor.black.withAlphaComponent(0.75)
+        l.isHidden = true
+        addSubview(l)
+        return l
+    }()
+
+    override var inputContext: NSTextInputContext? { textInputEnabled ? super.inputContext : nil }
+
+    override func resignFirstResponder() -> Bool {
+        if marked.length > 0 { inputContext?.discardMarkedText(); unmarkText() }
+        return super.resignFirstResponder()
+    }
+
+    private func updateCompositionLabel() {
+        compositionLabel.stringValue = " " + marked.string + " "
+        compositionLabel.sizeToFit()
+        let size = compositionLabel.frame.size
+        compositionLabel.frame.origin = CGPoint(x: max(0, (bounds.width - size.width) / 2), y: bounds.height * 0.35)
+        compositionLabel.isHidden = marked.length == 0
+    }
+
+    override func doCommand(by selector: Selector) {
+        // 退格、回车、方向键、Tab 等：照原样发按键。
+        if let event = keyEventInFlight { onKey?(event.keyCode, event.modifierFlags, true) }
+    }
+}
+
+// AppKit 只在主线程调输入法回调；协议本身没标 @MainActor，用 @preconcurrency 接上（不在主线程时运行时报错）。
+extension MirrorView: @preconcurrency NSTextInputClient {
+    func insertText(_ string: Any, replacementRange: NSRange) {
+        let text = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+        let wasComposing = hadMarkedTextAtKeyDown || marked.length > 0
+        unmarkText()
+        guard !text.isEmpty else { return }
+        // 没在组字、按一个键直接出一个可见 ASCII 字符：走快速按键通道（约 110 ms，不碰手机剪贴板）。
+        if !wasComposing, let event = keyEventInFlight, text.count == 1, event.characters == text,
+           text.unicodeScalars.allSatisfy({ $0.isASCII && $0.value >= 0x20 && $0.value < 0x7F }) {
+            onKey?(event.keyCode, event.modifierFlags, true)
+        } else {
+            onText?(text)
+        }
+    }
+
+    func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        if let a = string as? NSAttributedString {
+            marked = NSMutableAttributedString(attributedString: a)
+        } else {
+            marked = NSMutableAttributedString(string: string as? String ?? "")
+        }
+        updateCompositionLabel()
+    }
+
+    func unmarkText() {
+        marked = NSMutableAttributedString()
+        updateCompositionLabel()
+    }
+
+    func selectedRange() -> NSRange { NSRange(location: marked.length, length: 0) }
+
+    func markedRange() -> NSRange {
+        marked.length > 0 ? NSRange(location: 0, length: marked.length) : NSRange(location: NSNotFound, length: 0)
+    }
+
+    func hasMarkedText() -> Bool { marked.length > 0 }
+
+    func attributedSubstring(forProposedRange range: NSRange, actualRange: NSRangePointer?) -> NSAttributedString? { nil }
+
+    func validAttributesForMarkedText() -> [NSAttributedString.Key] { [] }
+
+    /// 候选框放在拼音标签下面。
+    func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
+        guard let window else { return .zero }
+        let local = NSRect(x: max(0, bounds.midX - 80), y: bounds.height * 0.35, width: 1, height: 1)
+        return window.convertToScreen(convert(local, to: nil))
+    }
+
+    func characterIndex(for point: NSPoint) -> Int { NSNotFound }
 }

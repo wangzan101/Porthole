@@ -285,6 +285,8 @@ final class MirrorSession: @unchecked Sendable {
         wc.mirrorView.onTouch = { [weak self] action, point in self?.handleTouch(action: action, point: point) }
         wc.mirrorView.onScroll = { [weak self] point, v, h in self?.handleScroll(point: point, vscroll: v, hscroll: h) }
         wc.mirrorView.swipeAsTouch = device.isHarmony // 鸿蒙：双指横滑转成触摸拖动，才能翻页
+        wc.mirrorView.textInputEnabled = device.isHarmony // 鸿蒙：中文用 Mac 输入法选字，上屏后整段发到手机
+        wc.mirrorView.onText = { [weak self] text in self?.hosConnection?.typeText(text) }
         wc.mirrorView.onKey = { [weak self] keyCode, modifiers, isDown in
             self?.handleKey(keyCode: keyCode, modifiers: modifiers, isDown: isDown)
         }

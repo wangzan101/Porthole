@@ -51,6 +51,8 @@ final class HosConnectionManager: @unchecked Sendable {
     var scrollScheduled = false
     var pendingShell: [String] = []
     var shellWorkerBusy = false
+    /// 排队中、还没发到手机的键盘按键数（按住键时系统自动重复，太多就丢，免得越积越慢）。
+    var pendingKeys = 0
     let agentQueue = DispatchQueue(label: "porthole.hos.agent", qos: .userInteractive)
     let keyQueue = DispatchQueue(label: "porthole.hos.keys", qos: .userInitiated)
 

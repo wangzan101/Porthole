@@ -4,8 +4,8 @@ import PortholeCore
 /// 鸿蒙手机的输入注入。
 /// - 触摸：agent 的 `Gestures.touchDown/Move/Up`（每次 2–5 ms）。
 /// - 滚轮：`Driver.mouseScroll`。`Gestures` 里的 Axis* 只会被当成鼠标悬停，页面不动。
-/// - 按键：`uinput -K`，一次命令一个完整按键（含修饰键）。真机上 /dev/uinput 只有 shell 能写，所以每次都走 hdc shell，约 150–300 ms，
-///   按键连发时合并成一条命令。
+/// - 键盘按键：agent 的 `Driver.triggerKey` / `triggerCombineKeys`，每键约 110 ms；agent 不可用时退回 `uinput -K`（走 hdc shell，约 310 ms）。
+/// - 导航键：`uinput -K`，一次命令一个完整按键。
 /// - 文字：`uitest uiInput text`，中文也行，用于 ⌘V 粘贴。
 extension HosConnectionManager {
     // MARK: 坐标
@@ -106,7 +106,17 @@ extension HosConnectionManager {
     func pressKey(hidUsage: UInt8, control: Bool, shift: Bool, option: Bool, command: Bool) {
         guard let code = HarmonyKeymap.keycode(forHidUsage: hidUsage) else { return }
         let mods = HarmonyKeymap.modifierKeycodes(control: control, shift: shift, option: option, command: command)
-        enqueueShell("uinput " + HarmonyKeymap.uinputPress(code, modifiers: mods).joined(separator: " "))
+        let fallback = "uinput " + HarmonyKeymap.uinputPress(code, modifiers: mods).joined(separator: " ")
+        guard let request = HosAgentRequest.triggerKey(code, modifiers: mods) else { enqueueShell(fallback); return }
+        lock.lock()
+        guard pendingKeys < 8 else { lock.unlock(); return } // 手机跟不上，丢掉自动重复多出来的键
+        pendingKeys += 1
+        lock.unlock()
+        agentQueue.async { [self] in
+            defer { lock.lock(); pendingKeys -= 1; lock.unlock() }
+            if ensureDriver(), let reply = agentCall(request), HosAgentReply.exception(reply) == nil { return }
+            enqueueShell(fallback) // agent 不可用时退回 uinput
+        }
     }
 
     /// 把一段文字输入到手机当前焦点（粘贴）。

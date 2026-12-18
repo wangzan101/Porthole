@@ -168,6 +168,20 @@ public enum HosAgentRequest {
         encode(method: "callHypiumApi", params: ["api": "Driver.create", "args": [Any]()])
     }
 
+    /// 一次完整按键（按下再抬起），走已连着的 agent，每键约 110 ms（`hdc shell uinput` 要约 310 ms）。
+    /// 带修饰键时用 `Driver.triggerCombineKeys`，它最多接受 3 个键；超过时返回 nil，调用方退回 uinput。
+    public static func triggerKey(_ code: Int, modifiers: [Int] = []) -> Data? {
+        if modifiers.isEmpty {
+            return encode(method: "callHypiumApi", params: [
+                "api": "Driver.triggerKey", "args": [code], "this": driverRef,
+            ])
+        }
+        guard modifiers.count <= 2 else { return nil }
+        return encode(method: "callHypiumApi", params: [
+            "api": "Driver.triggerCombineKeys", "args": modifiers + [code], "this": driverRef,
+        ])
+    }
+
     /// 鼠标滚轮。`Gestures` 里的 Axis* 只当悬停，真正能滚的是它。
     /// speed 是每秒格数：默认 20 时滚 10 格要 500 ms，所以调高（实测 500 时一次 17–51 ms）。
     public static func mouseScroll(x: Int, y: Int, down: Bool, ticks: Int, speed: Int = 500) -> Data {

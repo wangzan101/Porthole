@@ -100,6 +100,10 @@ final class MirrorView: MTKView {
             let ax = abs(swipeAcc.x), ay = abs(swipeAcc.y)
             if ax > Self.swipeDecideDistance, ax > ay {
                 swipeMode = .horizontal
+                // 起手点不跟鼠标指针：指针靠右时往右拖没空间（被卡在边缘），翻不回上一页；贴边起手还会被当成侧滑返回。
+                // 往右拖从 25% 宽处起手，往左拖从 75% 处起手；高度限制在中间，避开顶部状态栏和底部手势条。
+                swipeStart = CGPoint(x: bounds.width * (swipeAcc.x > 0 ? 0.25 : 0.75),
+                                     y: min(bounds.height * 0.8, max(bounds.height * 0.2, swipeStart.y)))
                 onTouch?(AMOTION_DOWN, swipeStart)
             } else if ay > Self.swipeDecideDistance {
                 swipeMode = .vertical
@@ -117,7 +121,7 @@ final class MirrorView: MTKView {
         case .vertical:
             if !forwarded { emitScroll(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, precise: true, point: point) }
         case .horizontal:
-            let x = min(bounds.width, max(0, swipeStart.x + swipeAcc.x * Self.swipeGain))
+            let x = min(bounds.width - 2, max(2, swipeStart.x + swipeAcc.x * Self.swipeGain))
             let finger = CGPoint(x: x, y: swipeStart.y)
             onTouch?(finished ? AMOTION_UP : AMOTION_MOVE, finger)
         }

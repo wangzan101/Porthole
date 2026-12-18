@@ -55,7 +55,9 @@ final class MirrorView: MTKView {
 
     /// 鸿蒙：触控板双指横滑转成手机上的触摸拖动（滚轮事件翻不了页）。竖滑和鼠标滚轮仍走滚轮。
     var swipeAsTouch = false
-    private enum SwipeMode { case undecided, horizontal, vertical }
+    /// horizontal / vertical：转成触摸拖动；wheel：位移太小没判定出方向，走滚轮（含之后的惯性事件）。
+    /// 竖滑也转拖动：今日头条这类自绘列表不认 Driver.mouseScroll，系统列表（微信）两种都认。
+    private enum SwipeMode { case undecided, horizontal, vertical, wheel }
     private var swipeMode: SwipeMode = .undecided
     private var swipeStart = CGPoint.zero
     /// 这次手势累计的双指位移（点，方向跟系统「自然滚动」设置一致：内容往哪动，手机上的手指就往哪动）。
@@ -83,7 +85,7 @@ final class MirrorView: MTKView {
     /// 返回 true = 这个事件已处理，不再走滚轮。
     private func handleSwipe(_ event: NSEvent) -> Bool {
         // 惯性滚动：横滑由手机自己惯性（抬手时已带速度），丢掉；竖滑照旧走滚轮。
-        if event.momentumPhase != [] { return swipeMode == .horizontal }
+        if event.momentumPhase != [] { return swipeMode == .horizontal || swipeMode == .vertical } // 拖动抬手后由手机按速度惯性
         let phase = event.phase
         if phase.isEmpty { return false } // 没有手势阶段，不是触控板手势
         if phase.contains(.mayBegin) { return true }
@@ -98,7 +100,6 @@ final class MirrorView: MTKView {
         swipeAcc.y += event.scrollingDeltaY
         let finished = phase.contains(.ended) || phase.contains(.cancelled)
 
-        var forwarded = false // 判定竖滑时已把累计量发出去，这个事件别重复发
         if swipeMode == .undecided {
             let ax = abs(swipeAcc.x), ay = abs(swipeAcc.y)
             if ax > Self.swipeDecideDistance, ax > ay {
@@ -110,8 +111,11 @@ final class MirrorView: MTKView {
                 onTouch?(AMOTION_DOWN, swipeStart)
             } else if ay > Self.swipeDecideDistance {
                 swipeMode = .vertical
-                emitScroll(dx: swipeAcc.x, dy: swipeAcc.y, precise: true, point: swipeStart)
-                forwarded = true
+                // 视图坐标 y 向上。自然滚动下手指往上推 scrollingDeltaY < 0，手机上的手指也往上走：从 30% 高处起手；
+                // 往下拉从 70% 处起手。横向跟指针，限制在 15%–85%，避开左右边缘的返回手势。
+                swipeStart = CGPoint(x: min(bounds.width * 0.85, max(bounds.width * 0.15, swipeStart.x)),
+                                     y: bounds.height * (swipeAcc.y < 0 ? 0.3 : 0.7))
+                onTouch?(AMOTION_DOWN, swipeStart)
             }
         }
 
@@ -119,10 +123,13 @@ final class MirrorView: MTKView {
         case .undecided:
             if finished { // 位移太小，一次性发出去；后面的惯性事件走滚轮
                 if swipeAcc != .zero { emitScroll(dx: swipeAcc.x, dy: swipeAcc.y, precise: true, point: swipeStart) }
-                swipeMode = .vertical
+                swipeMode = .wheel
             }
+        case .wheel:
+            emitScroll(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, precise: true, point: point)
         case .vertical:
-            if !forwarded { emitScroll(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, precise: true, point: point) }
+            let y = min(bounds.height * 0.95, max(bounds.height * 0.05, swipeStart.y - swipeAcc.y * Self.swipeGain))
+            onTouch?(finished ? AMOTION_UP : AMOTION_MOVE, CGPoint(x: swipeStart.x, y: y))
         case .horizontal:
             let x = min(bounds.width - 2, max(2, swipeStart.x + swipeAcc.x * Self.swipeGain))
             let finger = CGPoint(x: x, y: swipeStart.y)

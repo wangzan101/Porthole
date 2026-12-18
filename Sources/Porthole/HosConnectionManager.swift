@@ -147,6 +147,15 @@ final class HosConnectionManager: @unchecked Sendable {
                 sleepUnlessStopped(0.5)
             case .failed(let reason):
                 print("[hos] 连接失败: \(reason)")
+                if Self.listTargets().first(where: { $0.serial == serial })?.isOnline != true {
+                    // 连接途中这条线路掉了（拔线、无线闪断、tmode port 重启 hdcd）：回到开头等设备 / 换线路，不算失败，
+                    // 免得连续 3 次后放弃、窗口停在一句不相干的错误上。
+                    print("[hos] 线路已不在线，等设备，不计失败")
+                    lastReason = "连接中断"
+                    waitedForDevice = true
+                    sleepUnlessStopped(1)
+                    continue
+                }
                 lastReason = reason
                 if !policy.recordFailure() {
                     emit(.failed(reason: reason))
@@ -305,6 +314,9 @@ final class HosConnectionManager: @unchecked Sendable {
         guard Hdc.path != nil else { throw HosError("没找到 hdc。请先安装 DevEco Studio（它自带 hdc）") }
         let (_, versionOut) = Hdc.shell(serial, "/system/bin/uitest --version", timeout: 10)
         guard let uitest = UitestVersion(versionOut) else {
+            if HdcOutput.isDeviceGone(versionOut) {
+                throw HosError("手机连接中断（\(Self.lastLine(versionOut))）")
+            }
             throw HosError("手机上没有可用的 uitest，需要 HarmonyOS NEXT 系统（\(Self.lastLine(versionOut))）")
         }
         let (_, abi) = Hdc.shell(serial, "param get const.product.cpu.abilist", timeout: 10)

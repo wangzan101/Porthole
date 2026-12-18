@@ -475,6 +475,7 @@ final class HosConnectionManager: @unchecked Sendable {
         lock.lock(); live.curl = curl; lock.unlock()
 
         let packets = Counter()
+        let fpsMeter = FpsMeter.enabled ? FpsMeter() : nil
         // 连上后主动要关键帧；0.6 秒还没来数据就再要一次。
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.requestKeyframe() }
         DispatchQueue.global().asyncAfter(deadline: .now() + 2.5) { [weak self] in
@@ -493,6 +494,7 @@ final class HosConnectionManager: @unchecked Sendable {
             for message in buffer.append([UInt8](data)) {
                 guard let packet = HosCastPacket.parse(message) else { continue }
                 packets.increment()
+                fpsMeter?.record(pts: packet.pts, isConfig: packet.isConfig)
                 onPacket(packet)
             }
             if buffer.isCorrupt { curl.terminate(); break }

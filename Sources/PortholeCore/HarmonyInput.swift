@@ -132,7 +132,10 @@ public struct HosCastParams: Equatable, Sendable {
             ? min(5, max(1, Int((Double(screenLongSide) / Double(maxSize)).rounded())))
             : 2
         let fps = Int(config.maxFps) ?? 60
-        let frameRate = frameRates.first { $0 >= fps } ?? 120
+        // 组件启动时按「120 Hz ÷ frameRate」定跳帧间隔（虚拟屏 skipFrameInterval），之后不再改。
+        // LTPO 屏平时常降到 60 Hz，请求 60 时实测只有 30 帧左右。所以请求目标帧率的两倍，
+        // 屏幕在 60 Hz 时也能到目标帧率（屏幕在 120 Hz 时会多出帧，最多 120）。
+        let frameRate = frameRates.first { $0 >= min(120, fps * 2) } ?? 120
         let bitRate = Int(config.bitRate) ?? 8_000_000
         return HosCastParams(scale: scale, frameRate: frameRate, bitRate: bitRate)
     }

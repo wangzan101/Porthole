@@ -194,14 +194,15 @@ private let realConfigMessage: [UInt8] = [
     @Test func presetsOnMate80() {
         let long = 2848
         let balanced = HosCastParams.make(config: VideoPreset.balanced.config, screenLongSide: long)
-        #expect(balanced == HosCastParams(scale: 2, frameRate: 60, bitRate: 8_000_000))
+        // 帧率请求目标的两倍（45→90→120，30→60，60→120），屏幕降到 60 Hz 时仍能到目标帧率
+        #expect(balanced == HosCastParams(scale: 2, frameRate: 120, bitRate: 8_000_000))
         let fluent = HosCastParams.make(config: VideoPreset.fluent.config, screenLongSide: long)
-        #expect(fluent == HosCastParams(scale: 4, frameRate: 30, bitRate: 4_000_000))
+        #expect(fluent == HosCastParams(scale: 4, frameRate: 60, bitRate: 4_000_000))
         let sharp = HosCastParams.make(config: VideoPreset.sharp.config, screenLongSide: long)
         // 2848 / 1920 ≈ 1.48 → 取最接近的 1，出原生分辨率（长边会略超 maxSize，这是有意的）
-        #expect(sharp == HosCastParams(scale: 1, frameRate: 60, bitRate: 12_000_000))
-        #expect(balanced.arguments == "-m 0 -scale 2 -frameRate 60 -bitRate 8000000 -iFrameInterval 2000")
-        #expect(sharp.arguments == "-m 0 -scale 1 -frameRate 60 -bitRate 12000000 -iFrameInterval 2000")
+        #expect(sharp == HosCastParams(scale: 1, frameRate: 120, bitRate: 12_000_000))
+        #expect(balanced.arguments == "-m 0 -scale 2 -frameRate 120 -bitRate 8000000 -iFrameInterval 2000")
+        #expect(sharp.arguments == "-m 0 -scale 1 -frameRate 120 -bitRate 12000000 -iFrameInterval 2000")
     }
 
     @Test func smallScreenNoDownscale() {

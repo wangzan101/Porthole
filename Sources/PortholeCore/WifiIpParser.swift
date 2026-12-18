@@ -15,6 +15,16 @@ public enum WifiIpParser {
         }
         return nil
     }
+
+    /// 从鸿蒙 `ifconfig wlan0` 输出中提取 IPv4 地址（`inet addr:192.168.1.23  Bcast:…`）。
+    public static func inetAddr(fromIfconfigOutput output: String) -> String? {
+        guard let range = output.range(of: "inet addr:") else { return nil }
+        let rest = output[range.upperBound...]
+        let ip = rest.prefix { $0.isNumber || $0 == "." }
+        let parts = ip.split(separator: ".")
+        guard parts.count == 4, parts.allSatisfy({ Int($0).map { (0...255).contains($0) } ?? false }) else { return nil }
+        return String(ip)
+    }
 }
 
 /// 把 `adb connect` 的失败输出翻译成给用户看的原因。

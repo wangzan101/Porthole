@@ -84,7 +84,9 @@ public struct Device: Equatable, Sendable, Identifiable {
         switch state {
         case "device": return nil
         case "unauthorized": return isHarmony ? "请在手机上点「允许调试」" : "请在手机上点「允许 USB 调试」"
-        case "offline": return isHarmony ? "设备离线，请重新插拔数据线" : "设备离线，请重新插拔或重启 USB 调试"
+        case "offline":
+            if isHarmony && isWifi { return "无线连接已断开，正在自动重连…" } // HarmonyTracker 会自动 tconn
+            return isHarmony ? "设备离线，请重新插拔数据线" : "设备离线，请重新插拔或重启 USB 调试"
         case "authorizing": return "正在授权，请稍候…"
         case let s where s.hasPrefix("no permissions"): return "没有访问权限，请重新插拔"
         default: return "设备状态异常（\(state)）"

@@ -180,6 +180,10 @@ final class HubModel {
 
     /// 后台查 WiFi 设备的 ro.serialno（每个 serial 只查一次）。
     private func resolvePhysicalSerials() {
+        // 鸿蒙读不到序列号参数，用「切换为无线连接」时记下的对应关系
+        for d in devices where d.isWifi && d.isHarmony && physicalSerials[d.serial] == nil {
+            if let usb = HosWifiTwins.usbSerial(for: d.serial) { physicalSerials[d.serial] = usb }
+        }
         for d in devices where d.isWifi && !d.isHarmony && d.isOnline && physicalSerials[d.serial] == nil && !lookingUp.contains(d.serial) {
             let serial = d.serial
             lookingUp.insert(serial)
@@ -201,7 +205,10 @@ final class HubModel {
         switchingToWifi.insert(device.serial)
         notice = nil
         let usb = device.serial
-        let result = await Task.detached { ConnectionManager.enableWifiOverUsb(usbSerial: usb) }.value
+        let harmony = device.isHarmony
+        let result = await Task.detached {
+            harmony ? HosWifi.enable(usbSerial: usb) : ConnectionManager.enableWifiOverUsb(usbSerial: usb)
+        }.value
         // tcpip / usb 会让 USB 设备短暂掉线再回来，别把它当成「新插入」触发自动镜像。
         try? await Task.sleep(for: .seconds(2))
         switchingToWifi.remove(device.serial)

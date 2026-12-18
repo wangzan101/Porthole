@@ -88,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: - 会话
 
     private func connect(_ device: Device) {
+        let device = harmonyPhone(for: device)
         if let s = sessions[device.serial] { s.showWindow(); return }
         let session = MirrorSession(device: device, cascadeIndex: sessions.count)
         let serial = device.serial
@@ -112,6 +113,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         focusedSerial = serial
         hubModel.sessionStates[serial] = session.state
         session.start()
+    }
+
+    /// 鸿蒙同一台手机只开一个会话，按 USB 序列号记（会话自己选走 USB 还是无线）。
+    /// 点无线那一行也接到 USB 序列号上：已在镜像就回到原窗口，不另开，也不会两个会话互相杀投屏进程。
+    private func harmonyPhone(for device: Device) -> Device {
+        guard device.isHarmony, device.isWifi, let usb = HosWifiTwins.usbSerial(for: device.serial) else { return device }
+        return Device(serial: usb, state: device.state, model: device.model, product: device.product,
+                      hasUsbField: true, platform: .harmony)
     }
 
     /// 插上 USB 自动镜像（设置里可关）。同一台手机已经通过 WiFi 在镜像时不重复开。

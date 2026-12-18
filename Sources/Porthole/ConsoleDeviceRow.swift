@@ -43,7 +43,7 @@ struct DeviceRow: View {
                     .lineLimit(1)
                 if let state { StatusPill(state: state) }
             }
-            if let hint = device.unavailableHint {
+            if let hint = device.unavailableHint, entry.twin?.isOnline != true { // 鸿蒙拔线后走无线，不提示插线
                 Label(hint, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -110,7 +110,7 @@ struct DeviceRow: View {
         HStack(spacing: 6) {
             if state != nil {
                 Button("停止") { model.onDisconnect?(device.serial) }
-            } else if device.isOnline {
+            } else if device.isOnline || entry.twin?.isOnline == true {
                 Button("开始镜像") { model.onConnect?(device) }
                     .buttonStyle(.borderedProminent)
             }
@@ -169,7 +169,7 @@ struct DeviceRow: View {
             .pickerStyle(.menu)
         }
         Divider()
-        if device.isOnline && device.isUsb && !device.isHarmony && entry.twin == nil {
+        if device.isOnline && device.isUsb && entry.twin == nil {
             Button("切换为无线连接") { Task { await model.switchToWifi(device) } }
                 .disabled(model.switchingToWifi.contains(device.serial))
         }

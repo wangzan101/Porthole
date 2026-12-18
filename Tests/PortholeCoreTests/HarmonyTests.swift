@@ -7,16 +7,20 @@ import Testing
         let out = "HOSTESTSERIAL0001\t\tUSB\tConnected\tlocalhost\thdc\n"
             + "192.168.1.9:5555\t\tTCP\tOffline\tlocalhost\thdc\n"
             + "ABC123\t\tUSB\tUnauthorized\tlocalhost\thdc\n"
+            + "USBOFF01\t\tUSB\tOffline\tlocalhost\thdc\n"
         let d = HdcTargetParser.parse(out)
-        #expect(d.count == 3)
+        #expect(d.count == 4)
         #expect(d[0].serial == "HOSTESTSERIAL0001")
         #expect(d[0].isOnline)
         #expect(d[0].isUsb)
         #expect(d[0].isHarmony)
         #expect(d[1].isWifi)
         #expect(!d[1].isOnline)
-        #expect(d[1].unavailableHint == "设备离线，请重新插拔数据线")
+        // 无线离线没有数据线可插，HarmonyTracker 会自动 tconn
+        #expect(d[1].unavailableHint == "无线连接已断开，正在自动重连…")
         #expect(d[2].unavailableHint == "请在手机上点「允许调试」")
+        #expect(d[3].isUsb && !d[3].isOnline)
+        #expect(d[3].unavailableHint == "设备离线，请重新插拔数据线")
     }
 
     @Test func emptyAndFailLines() {

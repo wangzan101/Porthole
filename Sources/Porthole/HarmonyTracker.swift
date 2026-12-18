@@ -11,6 +11,8 @@ final class HarmonyTracker: @unchecked Sendable {
     private var last: [Device]?
     /// serial → 型号（`const.product.name`）；空串 = 查过但没查到，不再重试。
     private var models: [String: String] = [:]
+    /// 离线的鸿蒙无线连接 → 上次自动 tconn 的时间（每台最多 5 秒一次）。
+    private var lastTconn: [String: Date] = [:]
 
     func start() {
         lock.lock()
@@ -43,11 +45,28 @@ final class HarmonyTracker: @unchecked Sendable {
                     let devices = HdcTargetParser.parse(out).map { d in
                         d.isOnline ? d.withModel(model(for: d.serial)) : d
                     }
+                    reconnectOfflineWifi(devices)
                     publish(devices)
                 }
             }
             let deadline = Date().addingTimeInterval(interval)
             while isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
+        }
+    }
+
+    /// 鸿蒙无线连接掉线后 hdc 不会自己重连（列表里一直挂着 Offline），这里每 5 秒 tconn 一次。
+    /// 用户点「断开 WiFi 连接」（tconn -remove）后这条就不在列表里了，不会再连。
+    private func reconnectOfflineWifi(_ devices: [Device]) {
+        for d in devices where d.isHarmony && d.isWifi && d.state == "offline" {
+            lock.lock()
+            let recent = lastTconn[d.serial].map { Date().timeIntervalSince($0) < 5 } ?? false
+            if !recent { lastTconn[d.serial] = Date() }
+            lock.unlock()
+            if recent { continue }
+            let (_, out) = Hdc.run(["tconn", d.serial], timeout: 5)
+            let msg = out.trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: #"(\d{1,3}\.){3}\d{1,3}"#, with: "<ip>", options: .regularExpression)
+            print("[wifi] 鸿蒙无线连接离线，自动重连：\(msg)")
         }
     }
 

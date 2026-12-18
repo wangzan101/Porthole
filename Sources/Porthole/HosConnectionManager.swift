@@ -11,7 +11,13 @@ import PortholeCore
 /// - 控制：uitest agent，设备 tcp:8012 上的换行 JSON，触摸、滚轮、屏幕尺寸；
 ///   按键走 `uinput`，文字走 `uitest uiInput text`（输入见 HosConnectionManager+Input.swift）。
 final class HosConnectionManager: @unchecked Sendable {
-    let serial: String
+    /// 手机是谁：USB 序列号（手动填地址连的无线设备就是 ip:port）。运行锁、画质设置按它。
+    let phoneSerial: String
+    /// 这次连接走的线路（USB 序列号或无线 ip:port），每次重连前选一次；所有 hdc 命令都发到这里。
+    /// 单独一把锁：输入代码里有拿着 `lock` 读 serial 的地方，共用会死锁。
+    var serial: String { routeLock.lock(); defer { routeLock.unlock() }; return route }
+    private let routeLock = NSLock()
+    private var route: String
     var onState: ((ConnectionState) -> Void)?
 
     /// 保护下面的可变状态（agent 连接另有 agentLock）。
@@ -64,8 +70,20 @@ final class HosConnectionManager: @unchecked Sendable {
     let keyQueue = DispatchQueue(label: "porthole.hos.keys", qos: .userInitiated)
 
     init(serial: String) {
-        self.serial = serial
+        phoneSerial = serial
+        route = serial
         signal(SIGPIPE, SIG_IGN)
+    }
+
+    private func setRoute(_ s: String) {
+        routeLock.lock()
+        let changed = route != s
+        route = s
+        routeLock.unlock()
+        if changed {
+            let shown = s.replacingOccurrences(of: #"(\d{1,3}\.){3}\d{1,3}"#, with: "<ip>", options: .regularExpression)
+            print("[hos] 线路切换到 \(shown)")
+        }
     }
 
     /// 手机物理屏幕尺寸（触摸坐标用的是它，不是编码后的视频尺寸）。
@@ -84,7 +102,7 @@ final class HosConnectionManager: @unchecked Sendable {
     func run(onStreamStart: () -> Void,
              onPacket: @escaping @Sendable (HosCastPacket) -> Void,
              streamResult: @escaping @Sendable () -> ConnectionManager.VideoResult) {
-        let serialLock = Self.runLock(for: serial)
+        let serialLock = Self.runLock(for: phoneSerial)
         serialLock.lock()
         defer { serialLock.unlock() }
         var policy = ReconnectPolicy()
@@ -92,17 +110,19 @@ final class HosConnectionManager: @unchecked Sendable {
         var lastReason = ""
         var waitedForDevice = false
         loop: while !isStopped() {
-            var device = Self.findDevice(serial)
-            if serial.contains(":"), device?.isOnline != true {
-                _ = Hdc.run(["tconn", serial], timeout: 8)
-                device = Self.findDevice(serial)
+            var devices = Self.listTargets()
+            if phoneSerial.contains(":"), devices.first(where: { $0.serial == phoneSerial })?.isOnline != true {
+                _ = Hdc.run(["tconn", phoneSerial], timeout: 8)
+                devices = Self.listTargets()
             }
-            guard let device, device.isOnline else {
-                emit(.waitingForDevice(hint: device?.unavailableHint ?? "设备已断开，请重新插入 USB 数据线"))
+            let wifiTwins = HosWifiTwins.wifiSerials(for: phoneSerial)
+            guard let device = HosRoute.pick(phone: phoneSerial, wifiTwins: wifiTwins, devices: devices) else {
+                emit(.waitingForDevice(hint: HosRoute.waitingHint(phone: phoneSerial, wifiTwins: wifiTwins, devices: devices)))
                 waitedForDevice = true
                 sleepUnlessStopped(1)
                 continue
             }
+            setRoute(device.serial)
             if waitedForDevice {
                 waitedForDevice = false
                 sleepUnlessStopped(1.5)
@@ -150,8 +170,8 @@ final class HosConnectionManager: @unchecked Sendable {
         return l
     }
 
-    private static func findDevice(_ serial: String) -> Device? {
-        HdcTargetParser.parse(Hdc.run(["list", "targets", "-v"], timeout: 8).output).first { $0.serial == serial }
+    private static func listTargets() -> [Device] {
+        HdcTargetParser.parse(Hdc.run(["list", "targets", "-v"], timeout: 8).output)
     }
 
     private func emit(_ state: ConnectionState) { onState?(state) }
@@ -210,7 +230,8 @@ final class HosConnectionManager: @unchecked Sendable {
             try setUpAgent()
             try checkStopped()
             guard let size = screenSize else { throw HosError("读不到手机屏幕尺寸") }
-            let params = HosCastParams.make(config: Settings.load(device: serial),
+            // 画质按这台手机的 USB 序列号存（手动连的无线设备按 HosWifiTwins 反查）
+            let params = HosCastParams.make(config: Settings.load(device: HosWifiTwins.usbSerial(for: phoneSerial) ?? phoneSerial),
                                             screenLongSide: max(size.width, size.height))
 
             step(.launchingServer)

@@ -39,6 +39,8 @@ final class MirrorSession: @unchecked Sendable {
     /// 是否在等第一帧（解码线程与读流线程共用，加锁）。
     private let frameLock = NSLock()
     private var awaitingFirstFrame = true
+    /// 鸿蒙：开窗时没有型号（比如从离线的 USB 行开始镜像），连上后读过一次型号补标题了没有（frameLock 保护）。
+    private var titleLookedUp = false
 
     @MainActor private var hidKeyboard = HidKeyboard()
     /// SDK 键盘模式下还按着的 AKEYCODE，失焦时要补发抬起，否则手机以为键一直按着。
@@ -143,16 +145,34 @@ final class MirrorSession: @unchecked Sendable {
         }
         hosConnection = conn
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            conn.run(onStreamStart: { [weak self] in self?.hosStreamStarted() },
+            conn.run(onStreamStart: { [weak self] in self?.hosStreamStarted(route: conn.serial) },
                      onPacket: { [weak self] p in self?.hosPacket(p) },
                      streamResult: { [weak self] in self?.hosStreamResult() ?? .noData })
         }
     }
 
-    private func hosStreamStarted() {
+    private func hosStreamStarted(route: String) {
         decoder.reset()
         decoder.codec = .h264 // 鸿蒙的投屏组件只出 H.264
-        frameLock.lock(); awaitingFirstFrame = true; hosPackets = 0; frameLock.unlock()
+        frameLock.lock()
+        awaitingFirstFrame = true; hosPackets = 0
+        let lookUp = !titleLookedUp && (device.model ?? "").isEmpty
+        if lookUp { titleLookedUp = true }
+        frameLock.unlock()
+        if lookUp { lookUpHarmonyTitle(route: route) }
+    }
+
+    /// 在这次走的线路上读型号，读到就更新窗口标题（后台读，不耽误出画面）。
+    private func lookUpHarmonyTitle(route: String) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let name = HarmonyTracker.readModel(serial: route) else { return }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.ended else { return }
+                    self.windowController.setTitle(name)
+                }
+            }
+        }
     }
 
     private func hosPacket(_ packet: HosCastPacket) {

@@ -6,7 +6,8 @@ import PortholeCore
 /// 鸿蒙（HarmonyOS NEXT）手机的连接管理，对应安卓那边的 `ConnectionManager`。
 ///
 /// 设备端用华为 uitest 的两个扩展（都从 DevEco 的 hosScrcpy jar 里来）：
-/// - 投屏：`libscreen_casting` 屏幕采集 + H.264 编码，gRPC 跑在 abstract socket 上，经 `hdc fport` 转到 Mac 本地端口；
+/// - 投屏：`libscrcpy_server_unix_<版本>`（按 uitest 版本选，uitest 7.x 用 6.8，见 `HosComponents`）屏幕采集 + H.264 编码，
+///   gRPC 跑在 abstract socket 上，经 `hdc fport` 转到 Mac 本地端口；
 ///   Mac 端没有 HTTP/2 客户端，用系统自带的 curl（`--http2-prior-knowledge`）拉 `ScrcpyService/onStart` 的服务端流。
 /// - 控制：uitest agent，设备 tcp:8012 上的换行 JSON，触摸、滚轮、屏幕尺寸；
 ///   按键走 `uinput`，文字走 `uitest uiInput text`（输入见 HosConnectionManager+Input.swift）。

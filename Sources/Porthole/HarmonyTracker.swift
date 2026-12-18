@@ -43,7 +43,8 @@ final class HarmonyTracker: @unchecked Sendable {
                     publish([])
                 } else if status != -2 { // 超时：这一轮不更新，免得设备闪一下消失
                     let devices = HdcTargetParser.parse(out).map { d in
-                        d.isOnline ? d.withModel(model(for: d.serial)) : d
+                        // 离线的行不去查（查不到），但查过的型号照样带上：插过线再拔掉，控制台和窗口标题仍显示型号。
+                        d.isOnline ? d.withModel(model(for: d.serial)) : d.withModel(cachedModel(d.serial))
                     }
                     reconnectOfflineWifi(devices)
                     publish(devices)
@@ -81,10 +82,21 @@ final class HarmonyTracker: @unchecked Sendable {
     private func model(for serial: String) -> String? {
         lock.lock(); let cached = models[serial]; lock.unlock()
         if let cached { return cached.isEmpty ? nil : cached }
+        let name = Self.readModel(serial: serial)
+        lock.lock(); models[serial] = name ?? ""; lock.unlock()
+        return name
+    }
+
+    private func cachedModel(_ serial: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return models[serial].flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// 读一次型号（`const.product.name`，如 HUAWEI Mate 80 Pro Max）；读不到返回 nil。会阻塞，别在主线程调。
+    static func readModel(serial: String) -> String? {
         let (_, out) = Hdc.shell(serial, "param get const.product.name", timeout: 8)
         let name = out.trimmingCharacters(in: .whitespacesAndNewlines)
         let valid = !name.isEmpty && name.count < 60 && !name.lowercased().contains("fail")
-        lock.lock(); models[serial] = valid ? name : ""; lock.unlock()
         return valid ? name : nil
     }
 }

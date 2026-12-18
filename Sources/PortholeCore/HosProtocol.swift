@@ -1,7 +1,8 @@
 import Foundation
 
 // 鸿蒙（HarmonyOS NEXT）投屏协议。设备端是华为 DevEco 自带的两个 uitest 扩展：
-// - libscreen_casting：屏幕采集 + H.264 编码，gRPC（ScrcpyService/onStart，服务端流）跑在 abstract socket 上；
+// - libscrcpy_server_unix_<版本>（uitest 7.x 用 6.8，见 HosComponents）：屏幕采集 + H.264 编码，
+//   gRPC（ScrcpyService/onStart，服务端流）跑在 abstract socket 上；
 // - uitest agent：触摸 / 滚轮 / 屏幕信息，设备 tcp:8012 上的换行分隔 JSON，一问一答。
 
 // MARK: - gRPC 分帧

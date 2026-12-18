@@ -169,6 +169,29 @@ final class MirrorView: MTKView {
 
     override var inputContext: NSTextInputContext? { textInputEnabled ? super.inputContext : nil }
 
+    /// 已上屏、还没到手机的文字（鸿蒙中文一段要约 1 秒），先浮在画面上，送到后消失。
+    private lazy var pendingLabel: NSTextField = {
+        let l = NSTextField(labelWithString: "")
+        l.font = .systemFont(ofSize: 14)
+        l.textColor = .white
+        l.drawsBackground = true
+        l.backgroundColor = NSColor.systemBlue.withAlphaComponent(0.85)
+        l.lineBreakMode = .byTruncatingHead // 太长时保留最新打的部分
+        l.isHidden = true
+        addSubview(l)
+        return l
+    }()
+
+    func setPendingText(_ text: String) {
+        pendingLabel.stringValue = " 发送中：" + text + " "
+        pendingLabel.sizeToFit()
+        let size = pendingLabel.frame.size
+        let width = min(size.width, max(0, bounds.width - 16))
+        pendingLabel.frame = CGRect(x: max(8, (bounds.width - width) / 2), y: bounds.height * 0.35 + 30,
+                                    width: width, height: size.height)
+        pendingLabel.isHidden = text.isEmpty
+    }
+
     override func resignFirstResponder() -> Bool {
         if marked.length > 0 { inputContext?.discardMarkedText(); unmarkText() }
         return super.resignFirstResponder()

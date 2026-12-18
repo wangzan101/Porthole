@@ -138,6 +138,9 @@ final class MirrorSession: @unchecked Sendable {
         conn.onState = { [weak self] s in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.connectionDidReport(s, from: conn) } }
         }
+        conn.onPendingText = { [weak self] text in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.windowController?.mirrorView.setPendingText(text) } }
+        }
         hosConnection = conn
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             conn.run(onStreamStart: { [weak self] in self?.hosStreamStarted() },

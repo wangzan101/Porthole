@@ -6,7 +6,7 @@ import PortholeCore
 /// - 滚轮：`Driver.mouseScroll`。`Gestures` 里的 Axis* 只会被当成鼠标悬停，页面不动。
 /// - 键盘按键：agent 的 `Driver.triggerKey` / `triggerCombineKeys`，每键约 110 ms；agent 不可用时退回 `uinput -K`（走 hdc shell，约 310 ms）。
 /// - 导航键：`uinput -K`，一次命令一个完整按键。
-/// - 文字：`uitest uiInput text`，中文也行，用于 ⌘V 粘贴。
+/// - 文字：`uitest uiInput text`（经手机剪贴板，每段约 1.1 秒），用于 ⌘V 粘贴和 Mac 输入法上屏的中文；连续上屏的文字合并成一段发。
 extension HosConnectionManager {
     // MARK: 坐标
 
@@ -24,6 +24,7 @@ extension HosConnectionManager {
         guard let (px, py) = physical(x: x, y: y, videoWidth: videoWidth, videoHeight: videoHeight) else { return }
         switch action {
         case AMOTION_DOWN:
+            closeTextBatch()
             agentQueue.async { [self] in agentSend(HosAgentRequest.gesture("touchDown", x: px, y: py)) }
         case AMOTION_MOVE:
             lock.lock()
@@ -99,12 +100,14 @@ extension HosConnectionManager {
 
     /// 返回 / 主页 / 多任务（HarmonyKeymap.back 等）。
     func pressNav(_ code: Int) {
+        closeTextBatch()
         enqueueShell("uinput " + HarmonyKeymap.uinputPress(code).joined(separator: " "))
     }
 
     /// 一次键盘按键（只在按下时发，系统自动重复会再来一次）。⌘ 当 Ctrl 发。
     func pressKey(hidUsage: UInt8, control: Bool, shift: Bool, option: Bool, command: Bool) {
         guard let code = HarmonyKeymap.keycode(forHidUsage: hidUsage) else { return }
+        closeTextBatch()
         let mods = HarmonyKeymap.modifierKeycodes(control: control, shift: shift, option: option, command: command)
         let fallback = "uinput " + HarmonyKeymap.uinputPress(code, modifiers: mods).joined(separator: " ")
         guard let request = HosAgentRequest.triggerKey(code, modifiers: mods) else { enqueueShell(fallback); return }
@@ -120,10 +123,42 @@ extension HosConnectionManager {
     }
 
     /// 把一段文字输入到手机当前焦点（⌘V 粘贴、Mac 输入法上屏的中文）。
-    /// 和按键走同一个串行队列，保证「先上屏的中文、后敲的英文」顺序不乱。
+    /// 和按键走同一个串行队列，保证「先上屏的中文、后敲的英文」顺序不乱。上一段还在发时，新文字合进下一段一起发。
     func typeText(_ text: String) {
-        guard let command = HosShell.textInputCommand(text) else { return }
-        agentQueue.async { [serial] in _ = Hdc.shell(serial, command, timeout: 20) }
+        guard !text.isEmpty else { return }
+        lock.lock()
+        var schedule = false
+        if textBatchOpen, !textBatches.isEmpty {
+            textBatches[textBatches.count - 1] += text
+        } else {
+            textBatches.append(text)
+            textBatchOpen = true
+            schedule = true
+        }
+        let shown = inFlightText + textBatches.joined()
+        lock.unlock()
+        onPendingText?(shown)
+        if schedule { agentQueue.async { [self] in flushText() } }
+    }
+
+    private func flushText() {
+        lock.lock()
+        guard !textBatches.isEmpty else { lock.unlock(); return }
+        let text = textBatches.removeFirst()
+        if textBatches.isEmpty { textBatchOpen = false } // 这段已经开始发，之后的文字另起一段
+        inFlightText = text
+        lock.unlock()
+        if let command = HosShell.textInputCommand(text) { _ = Hdc.shell(serial, command, timeout: 20) }
+        lock.lock()
+        inFlightText = ""
+        let shown = textBatches.joined()
+        lock.unlock()
+        onPendingText?(shown)
+    }
+
+    /// 按键 / 触摸之前调用：之后上屏的文字另起一段，不和前面那段合并（否则会跑到这个键前面）。
+    private func closeTextBatch() {
+        lock.lock(); textBatchOpen = false; lock.unlock()
     }
 
     private func enqueueShell(_ command: String) {

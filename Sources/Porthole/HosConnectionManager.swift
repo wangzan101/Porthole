@@ -53,6 +53,13 @@ final class HosConnectionManager: @unchecked Sendable {
     var shellWorkerBusy = false
     /// 排队中、还没发到手机的键盘按键数（按住键时系统自动重复，太多就丢，免得越积越慢）。
     var pendingKeys = 0
+    /// 等着发到手机的文字段（Mac 输入法上屏的中文、⌘V）。一段要约 1 秒，发送期间新上屏的文字合进下一段；
+    /// 中间夹了按键 / 触摸就另起一段，保证顺序。
+    var textBatches: [String] = []
+    var textBatchOpen = false
+    var inFlightText = ""
+    /// 还没到手机的文字（主线程外回调），镜像画面上先显示出来。
+    var onPendingText: ((String) -> Void)?
     let agentQueue = DispatchQueue(label: "porthole.hos.agent", qos: .userInteractive)
     let keyQueue = DispatchQueue(label: "porthole.hos.keys", qos: .userInitiated)
 
@@ -512,7 +519,11 @@ final class HosConnectionManager: @unchecked Sendable {
         pendingMove = nil
         pendingTicks = 0
         pendingShell.removeAll()
+        textBatches.removeAll()
+        textBatchOpen = false
+        inFlightText = ""
         lock.unlock()
+        onPendingText?("")
         l.curl?.terminate()
         for p in l.launchers where p.isRunning { p.terminate() }
         if agentFd >= 0 { Darwin.shutdown(agentFd, SHUT_RDWR) } // 唤醒可能还卡在 recv 的输入线程
